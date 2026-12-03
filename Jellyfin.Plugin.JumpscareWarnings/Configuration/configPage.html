@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Jumpscare Warnings</title>
+</head>
+<body>
+<div id="JumpscareWarningsConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
+    <div data-role="content">
+        <div class="content-primary">
+            <form id="JumpscareWarningsConfigForm">
+                <div class="sectionTitleContainer flex align-items-center">
+                    <h2 class="sectionTitle">Jumpscare Warnings Settings</h2>
+                </div>
+                <p class="fieldDescription">
+                    Generates standard UTF-8 <code>.srt</code> warning tracks (Direct Play compatible with Moonfin and all Jellyfin clients) using a hybrid waterfall: Custom JSON &rarr; WhenJumpScare.com (TMDB) &rarr; Where's The Jump? &rarr; Local FFmpeg Audio-Spike Detection.
+                </p>
+
+                <!-- Status & Quick Actions -->
+                <div class="verticalSection" style="padding: 1em; border-radius: 6px; background: rgba(255,255,255,0.05); margin-bottom: 1.5em;">
+                    <h3 style="margin-top: 0;">Scan Status &amp; Actions</h3>
+                    <div id="scanStatsBox" style="margin-bottom: 1em; line-height: 1.6;">Loading scan statistics...</div>
+                    <div style="display: flex; gap: 0.75em; flex-wrap: wrap;">
+                        <button id="btnScanNow" is="emby-button" type="button" class="raised button-submit">
+                            <span>Run Library Scan Now</span>
+                        </button>
+                        <button id="btnClearCache" is="emby-button" type="button" class="raised">
+                            <span>Clear Scan Cache</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Detection Sources -->
+                <div class="verticalSection">
+                    <h3>Detection Sources (Waterfall Order)</h3>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="chkEnableCustomJson" type="checkbox" is="emby-checkbox" />
+                            <span>Enable Local Custom JSON Overrides</span>
+                        </label>
+                        <div class="fieldDescription">Checks <code>custom-jumpscares.json</code> inside the plugin's data folder first for manual overrides.</div>
+                    </div>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="chkEnableWhenJumpScare" type="checkbox" is="emby-checkbox" />
+                            <span>Enable WhenJumpScare.com Lookup (TMDB-Matched)</span>
+                        </label>
+                        <div class="fieldDescription">Matches movies accurately by TMDB ID against the cached WhenJumpScare catalog.</div>
+                    </div>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="chkEnableWheresTheJump" type="checkbox" is="emby-checkbox" />
+                            <span>Enable Where's The Jump? Fallback Lookup</span>
+                        </label>
+                        <div class="fieldDescription">Fallback lookup by Title + Year for older horror movies not listed on WhenJumpScare.</div>
+                    </div>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="chkEnableFfmpegFallback" type="checkbox" is="emby-checkbox" />
+                            <span>Enable Local FFmpeg Audio-Spike Fallback</span>
+                        </label>
+                        <div class="fieldDescription">Uses Jellyfin's built-in FFmpeg to detect sudden quiet-to-loud audio spikes on unlisted movies and TV episodes (100% local, no internet required).</div>
+                    </div>
+                </div>
+
+                <!-- Scan Scope -->
+                <div class="verticalSection">
+                    <h3>Library &amp; Scan Scope</h3>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="chkScanOnItemAdded" type="checkbox" is="emby-checkbox" />
+                            <span>Auto-scan newly added movies and episodes</span>
+                        </label>
+                        <div class="fieldDescription">Automatically generates warning subtitles shortly after new media is imported into Jellyfin.</div>
+                    </div>
+                    <div class="checkboxContainer">
+                        <label class="emby-checkbox-label">
+                            <input id="chkIncludeMovies" type="checkbox" is="emby-checkbox" />
+                            <span>Scan Movies</span>
+                        </label>
+                    </div>
+                    <div class="checkboxContainer">
+                        <label class="emby-checkbox-label">
+                            <input id="chkIncludeEpisodes" type="checkbox" is="emby-checkbox" />
+                            <span>Scan TV Episodes</span>
+                        </label>
+                    </div>
+                    <div class="inputContainer" style="margin-top: 1em;">
+                        <label class="inputLabel">Libraries to Scan (leave all unchecked to scan every Movie/TV library)</label>
+                        <div id="libraryCheckboxes" style="margin-top: 0.5em; display: flex; flex-direction: column; gap: 0.35em;">
+                            Loading libraries...
+                        </div>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="txtGenreFilterCsv">Optional Genre Filter (comma-separated)</label>
+                        <input id="txtGenreFilterCsv" type="text" is="emby-input" placeholder="Leave blank for all genres, or e.g. Horror, Thriller, Mystery" />
+                        <div class="fieldDescription">Leave blank to scan all items in selected libraries.</div>
+                    </div>
+                </div>
+
+                <!-- Subtitle Output -->
+                <div class="verticalSection">
+                    <h3>Subtitle Output (Moonfin / Universal SRT)</h3>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="chkGenerateStandaloneSubtitle" type="checkbox" is="emby-checkbox" />
+                            <span>Generate Standalone Warning Track</span>
+                        </label>
+                        <div class="fieldDescription">Creates a warning-only <code>.srt</code> sidecar (great when watching with normal subtitles off).</div>
+                    </div>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="chkGenerateMergedSubtitle" type="checkbox" is="emby-checkbox" />
+                            <span>Generate Merged Track (Dialogue + Warnings)</span>
+                        </label>
+                        <div class="fieldDescription">Combines your existing subtitle track with jumpscare warnings into one clean, non-overlapping <code>.srt</code>.</div>
+                    </div>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="chkExtractEmbeddedSubtitles" type="checkbox" is="emby-checkbox" />
+                            <span>Extract Embedded Text Subtitles When No External .srt Exists</span>
+                        </label>
+                        <div class="fieldDescription">If a movie/episode only has embedded MKV/MP4 subtitles (SRT/ASS/WebVTT), extract them via FFmpeg to build the merged track.</div>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="txtSubtitleLanguage">Subtitle Language Code</label>
+                        <input id="txtSubtitleLanguage" type="text" is="emby-input" />
+                        <div class="fieldDescription">ISO-639 code (e.g. <code>en</code>, <code>es</code>, <code>fr</code>).</div>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="txtStandaloneTrackTag">Standalone Track Label Tag</label>
+                        <input id="txtStandaloneTrackTag" type="text" is="emby-input" />
+                        <div class="fieldDescription">Avoid spaces (e.g. <code>Jumpscare-Warnings</code>). Produces <code>Movie.en.Jumpscare-Warnings.srt</code>.</div>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="txtMergedTrackTag">Merged Track Label Tag</label>
+                        <input id="txtMergedTrackTag" type="text" is="emby-input" />
+                        <div class="fieldDescription">Avoid spaces (e.g. <code>Jumpscare-Merged</code>). Produces <code>Movie.en.Jumpscare-Merged.srt</code>.</div>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="txtLeadTimeSeconds">Warning Lead Time (seconds)</label>
+                        <input id="txtLeadTimeSeconds" type="number" min="2" max="15" is="emby-input" />
+                    </div>
+                    <div class="checkboxContainer">
+                        <label class="emby-checkbox-label">
+                            <input id="chkUseLiveCountdown" type="checkbox" is="emby-checkbox" />
+                            <span>Show Live 1-Second Countdown ("in 5... 4... 3...")</span>
+                        </label>
+                    </div>
+                    <div class="checkboxContainer">
+                        <label class="emby-checkbox-label">
+                            <input id="chkMajorScaresOnly" type="checkbox" is="emby-checkbox" />
+                            <span>Major Jumpscares Only (skip minor startles)</span>
+                        </label>
+                    </div>
+                    <div class="checkboxContainer">
+                        <label class="emby-checkbox-label">
+                            <input id="chkIncludeDescription" type="checkbox" is="emby-checkbox" />
+                            <span>Include Scare Description (may contain minor spoilers)</span>
+                        </label>
+                    </div>
+                    <div class="checkboxContainer">
+                        <label class="emby-checkbox-label">
+                            <input id="chkDistinguishEstimated" type="checkbox" is="emby-checkbox" />
+                            <span>Mark Audio-Estimated Warnings with [~] (vs [!] for database matches)</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- FFmpeg Audio Detector Tuning -->
+                <div class="verticalSection">
+                    <h3>Local FFmpeg Audio Detector Tuning</h3>
+                    <div class="selectContainer">
+                        <label class="selectLabel" for="selAudioSensitivity">Detection Sensitivity</label>
+                        <select id="selAudioSensitivity" is="emby-select" class="emby-select-withcolor emby-select">
+                            <option value="Low">Low (fewer false positives, catches biggest spikes)</option>
+                            <option value="Medium">Medium (balanced - recommended)</option>
+                            <option value="High">High (more sensitive, may catch slamming doors/gunshots)</option>
+                        </select>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="txtAudioCooldownSeconds">Minimum Cooldown Between Audio Spikes (seconds)</label>
+                        <input id="txtAudioCooldownSeconds" type="number" min="5" max="120" is="emby-input" />
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="txtAudioIgnoreEdgeSeconds">Ignore Intro/Credits Edge Buffer (seconds)</label>
+                        <input id="txtAudioIgnoreEdgeSeconds" type="number" min="0" max="300" is="emby-input" />
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="txtMaxAudioDetectionsPerHour">Max Audio Detections Per Hour</label>
+                        <input id="txtMaxAudioDetectionsPerHour" type="number" min="3" max="60" is="emby-input" />
+                        <div class="fieldDescription">Caps noisy action titles to only the sharpest quiet-to-loud transitions.</div>
+                    </div>
+                </div>
+
+                <!-- Storage / TrueNAS -->
+                <div class="verticalSection">
+                    <h3>Storage &amp; TrueNAS Notes</h3>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="txtFallbackOutputDirectory">Optional Fallback Output Directory</label>
+                        <input id="txtFallbackOutputDirectory" type="text" is="emby-input" placeholder="Leave empty to save sidecar .srt files next to media" />
+                        <div class="fieldDescription">Only needed if your TrueNAS media dataset is mounted read-only. For automatic Jellyfin/Moonfin discovery, leave empty and ensure Jellyfin's app user (UID 568 on TrueNAS) has write permissions on your media dataset.</div>
+                    </div>
+                </div>
+
+                <div>
+                    <button is="emby-button" type="submit" class="raised button-submit block">
+                        <span>Save Settings</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script type="text/javascript">
+        var JumpscareConfig = {
+            pluginUniqueId: 'e3f8c2a1-7b4d-4e92-a813-5c9d2f1e6b40'
+        };
+
+        function loadStats() {
+            var statsBox = document.querySelector('#scanStatsBox');
+            ApiClient.getJSON(ApiClient.getUrl('JumpscareWarnings/Stats')).then(function (stats) {
+                var lastRun = stats.LastScannedUtc ? new Date(stats.LastScannedUtc).toLocaleString() : 'Never';
+                statsBox.innerHTML =
+                    '<strong>Cached Items Scanned:</strong> ' + stats.TotalScanned +
+                    ' &nbsp;|&nbsp; <strong>Items With Scares:</strong> ' + stats.TotalWithScares +
+                    ' &nbsp;|&nbsp; <strong>SRT Tracks Generated:</strong> ' + stats.TotalSubtitlesGenerated + '<br/>' +
+                    '<strong>Sources:</strong> WhenJumpScare (' + stats.WhenJumpScareMatches +
+                    '), Where\'s The Jump (' + stats.WheresTheJumpMatches +
+                    '), Custom JSON (' + stats.CustomJsonMatches +
+                    '), FFmpeg Audio (' + stats.AudioFallbackMatches + ')<br/>' +
+                    '<strong>Last Scan Activity:</strong> ' + lastRun;
+            }).catch(function () {
+                statsBox.textContent = 'Stats unavailable until the plugin finishes initializing.';
+            });
+        }
+
+        function renderLibraries(selectedIds) {
+            var container = document.querySelector('#libraryCheckboxes');
+            ApiClient.getVirtualFolders().then(function (folders) {
+                var valid = folders.filter(function (f) {
+                    return !f.CollectionType || f.CollectionType === 'movies' || f.CollectionType === 'tvshows' || f.CollectionType === 'mixed';
+                });
+                if (!valid.length) {
+                    container.textContent = 'No movie or TV libraries found.';
+                    return;
+                }
+                var html = '';
+                valid.forEach(function (f) {
+                    var id = f.ItemId || '';
+                    var checked = selectedIds.indexOf(id) !== -1 ? 'checked' : '';
+                    html += '<label class="emby-checkbox-label">' +
+                        '<input type="checkbox" is="emby-checkbox" class="chkLibrary" data-lib-id="' + id + '" ' + checked + ' />' +
+                        '<span>' + f.Name + ' (' + (f.CollectionType || 'mixed') + ')</span>' +
+                        '</label>';
+                });
+                container.innerHTML = html;
+            }).catch(function () {
+                container.textContent = 'Could not load libraries.';
+            });
+        }
+
+        document.querySelector('#JumpscareWarningsConfigPage').addEventListener('pageshow', function () {
+            Dashboard.showLoadingMsg();
+            ApiClient.getPluginConfiguration(JumpscareConfig.pluginUniqueId).then(function (config) {
+                document.querySelector('#chkEnableCustomJson').checked = config.EnableCustomJson;
+                document.querySelector('#chkEnableWhenJumpScare').checked = config.EnableWhenJumpScare;
+                document.querySelector('#chkEnableWheresTheJump').checked = config.EnableWheresTheJump;
+                document.querySelector('#chkEnableFfmpegFallback').checked = config.EnableFfmpegFallback;
+
+                document.querySelector('#chkScanOnItemAdded').checked = config.ScanOnItemAdded;
+                document.querySelector('#chkIncludeMovies').checked = config.IncludeMovies;
+                document.querySelector('#chkIncludeEpisodes').checked = config.IncludeEpisodes;
+                document.querySelector('#txtGenreFilterCsv').value = config.GenreFilterCsv || '';
+
+                document.querySelector('#chkGenerateStandaloneSubtitle').checked = config.GenerateStandaloneSubtitle;
+                document.querySelector('#chkGenerateMergedSubtitle').checked = config.GenerateMergedSubtitle;
+                document.querySelector('#chkExtractEmbeddedSubtitles').checked = config.ExtractEmbeddedSubtitlesForMerge;
+                document.querySelector('#txtSubtitleLanguage').value = config.SubtitleLanguage || 'en';
+                document.querySelector('#txtStandaloneTrackTag').value = config.StandaloneTrackTag || 'Jumpscare-Warnings';
+                document.querySelector('#txtMergedTrackTag').value = config.MergedTrackTag || 'Jumpscare-Merged';
+                document.querySelector('#txtLeadTimeSeconds').value = config.LeadTimeSeconds || 5;
+                document.querySelector('#chkUseLiveCountdown').checked = config.UseLiveCountdown;
+                document.querySelector('#chkMajorScaresOnly').checked = config.MajorScaresOnly;
+                document.querySelector('#chkIncludeDescription').checked = config.IncludeDescriptionInWarning;
+                document.querySelector('#chkDistinguishEstimated').checked = config.DistinguishEstimatedWarnings;
+
+                document.querySelector('#selAudioSensitivity').value = config.AudioSensitivity || 'Medium';
+                document.querySelector('#txtAudioCooldownSeconds').value = config.AudioCooldownSeconds || 15;
+                document.querySelector('#txtAudioIgnoreEdgeSeconds').value = config.AudioIgnoreEdgeSeconds || 60;
+                document.querySelector('#txtMaxAudioDetectionsPerHour').value = config.MaxAudioDetectionsPerHour || 18;
+                document.querySelector('#txtFallbackOutputDirectory').value = config.FallbackOutputDirectory || '';
+
+                renderLibraries(config.SelectedLibraryIds || []);
+                loadStats();
+                Dashboard.hideLoadingMsg();
+            });
+        });
+
+        document.querySelector('#JumpscareWarningsConfigForm').addEventListener('submit', function (e) {
+            e.preventDefault();
+            Dashboard.showLoadingMsg();
+            ApiClient.getPluginConfiguration(JumpscareConfig.pluginUniqueId).then(function (config) {
+                config.EnableCustomJson = document.querySelector('#chkEnableCustomJson').checked;
+                config.EnableWhenJumpScare = document.querySelector('#chkEnableWhenJumpScare').checked;
+                config.EnableWheresTheJump = document.querySelector('#chkEnableWheresTheJump').checked;
+                config.EnableFfmpegFallback = document.querySelector('#chkEnableFfmpegFallback').checked;
+
+                config.ScanOnItemAdded = document.querySelector('#chkScanOnItemAdded').checked;
+                config.IncludeMovies = document.querySelector('#chkIncludeMovies').checked;
+                config.IncludeEpisodes = document.querySelector('#chkIncludeEpisodes').checked;
+                config.GenreFilterCsv = document.querySelector('#txtGenreFilterCsv').value.trim();
+
+                var selectedLibs = [];
+                document.querySelectorAll('.chkLibrary:checked').forEach(function (el) {
+                    var id = el.getAttribute('data-lib-id');
+                    if (id) selectedLibs.push(id);
+                });
+                config.SelectedLibraryIds = selectedLibs;
+
+                config.GenerateStandaloneSubtitle = document.querySelector('#chkGenerateStandaloneSubtitle').checked;
+                config.GenerateMergedSubtitle = document.querySelector('#chkGenerateMergedSubtitle').checked;
+                config.ExtractEmbeddedSubtitlesForMerge = document.querySelector('#chkExtractEmbeddedSubtitles').checked;
+                config.SubtitleLanguage = (document.querySelector('#txtSubtitleLanguage').value || 'en').trim();
+                config.StandaloneTrackTag = (document.querySelector('#txtStandaloneTrackTag').value || 'Jumpscare-Warnings').trim();
+                config.MergedTrackTag = (document.querySelector('#txtMergedTrackTag').value || 'Jumpscare-Merged').trim();
+                config.LeadTimeSeconds = parseInt(document.querySelector('#txtLeadTimeSeconds').value, 10) || 5;
+                config.UseLiveCountdown = document.querySelector('#chkUseLiveCountdown').checked;
+                config.MajorScaresOnly = document.querySelector('#chkMajorScaresOnly').checked;
+                config.IncludeDescriptionInWarning = document.querySelector('#chkIncludeDescription').checked;
+                config.DistinguishEstimatedWarnings = document.querySelector('#chkDistinguishEstimated').checked;
+
+                config.AudioSensitivity = document.querySelector('#selAudioSensitivity').value;
+                config.AudioCooldownSeconds = parseInt(document.querySelector('#txtAudioCooldownSeconds').value, 10) || 15;
+                config.AudioIgnoreEdgeSeconds = parseInt(document.querySelector('#txtAudioIgnoreEdgeSeconds').value, 10) || 60;
+                config.MaxAudioDetectionsPerHour = parseInt(document.querySelector('#txtMaxAudioDetectionsPerHour').value, 10) || 18;
+                config.FallbackOutputDirectory = document.querySelector('#txtFallbackOutputDirectory').value.trim();
+
+                ApiClient.updatePluginConfiguration(JumpscareConfig.pluginUniqueId, config).then(function (result) {
+                    Dashboard.processPluginConfigurationUpdateResult(result);
+                });
+            });
+            return false;
+        });
+
+        document.querySelector('#btnScanNow').addEventListener('click', function () {
+            Dashboard.showLoadingMsg();
+            ApiClient.ajax({
+                type: 'POST',
+                url: ApiClient.getUrl('JumpscareWarnings/ScanNow')
+            }).then(function () {
+                Dashboard.hideLoadingMsg();
+                Dashboard.alert('Jumpscare library scan started! Check Dashboard -> Scheduled Tasks for progress.');
+            }).catch(function () {
+                Dashboard.hideLoadingMsg();
+                Dashboard.alert('Failed to start scan. Check Jellyfin server logs.');
+            });
+        });
+
+        document.querySelector('#btnClearCache').addEventListener('click', function () {
+            Dashboard.showLoadingMsg();
+            ApiClient.ajax({
+                type: 'POST',
+                url: ApiClient.getUrl('JumpscareWarnings/ClearCache')
+            }).then(function () {
+                Dashboard.hideLoadingMsg();
+                loadStats();
+                Dashboard.alert('Scan cache cleared. The next scan will re-evaluate all items.');
+            }).catch(function () {
+                Dashboard.hideLoadingMsg();
+                Dashboard.alert('Failed to clear cache.');
+            });
+        });
+    </script>
+</div>
+</body>
+</html>
