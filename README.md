@@ -2,12 +2,16 @@
 
 Automatically scans your Jellyfin movie & TV libraries for jumpscares and generates standard UTF-8 `.srt` warning subtitle tracks (both standalone and merged with your normal subtitles) that **Direct Play reliably on Moonfin** and every other Jellyfin client.
 
-Built for **Jellyfin 12.4+ (.NET 10)**.
+Built for **Jellyfin 12.0+ (.NET 10)**.
 
 ---
 
 ## Features
 
+* **Interactive Dashboard Jumpscare Manager GUI (`v1.1.0.0`):**
+  * Browse **Movies** and expandable **TV Show → Season → Episode** trees with instant search and status/source filters.
+  * Inspect every detected jumpscare's timestamp, severity, and detection source (`WhenJumpScare.com`, `Where's The Jump?`, `FFmpeg Audio`, `custom-jumpscares.json`, or `Manual (Custom)`).
+  * Toggle individual jumpscares on/off via checkboxes, edit warning prompts inline, or add custom jumpscare prompts at any timestamp—with instant `.srt` regeneration and durable overrides (`item-overrides.json`).
 * **Hybrid Detection Waterfall** (all configurable in Dashboard settings):
   1. **Custom JSON Overrides** (`custom-jumpscares.json` in the plugin's data folder) — add or tweak exact timestamps for any movie or TV episode.
   2. **WhenJumpScare.com** — accurate **TMDB ID** matching from the cached sitemap with Major/Minor severity and runtime-drift checking.
@@ -48,9 +52,25 @@ For Jellyfin (and Moonfin) to automatically discover the generated `.srt` sideca
 
 ## Manual Drop-In Install (Alternative)
 
-1. Download `jellyfin-jumpscare-warnings_1.0.0.0.zip` from [Releases](https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases).
-2. Extract `Jellyfin.Plugin.JumpscareWarnings.dll` and `meta.json` into `<jellyfin-config>/plugins/JumpscareWarnings_1.0.0.0/`.
+1. Download `jellyfin-jumpscare-warnings_1.1.0.0.zip` from [Releases](https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases).
+2. Extract `Jellyfin.Plugin.JumpscareWarnings.dll` and `meta.json` into `<jellyfin-config>/plugins/JumpscareWarnings_1.1.0.0/`.
 3. Set ownership (`chown -R 568:568 ...` on TrueNAS) and restart Jellyfin.
+
+---
+
+## Patch Notes
+
+Full history is maintained in [PATCH_NOTES.md](PATCH_NOTES.md).
+
+### v1.1.0.0 (2026-12-04)
+* Added the interactive **Library & Jumpscare Manager** tab in **Dashboard → Plugins → Jumpscare Warnings** with live search, media/status/source filters, and **TV Show → Season → Episode** dropdowns.
+* Added per-item jumpscare inspection showing timestamps, severity (`MAJOR` / `Minor`), detection source (`WhenJumpScare.com`, `Where's The Jump?`, `FFmpeg Audio`, `custom-jumpscares.json`, `Manual (Custom)`), and database notes.
+* Added per-jumpscare **Enable / Disable** checkboxes, inline custom prompt editing, and an **Add Custom Jumpscare Trigger** form (custom timestamp + warning text) with delete support.
+* Added durable `item-overrides.json` persistence (survives scan cache clears and rescans), instant `.srt` regeneration, and automatic cleanup of stale `.srt` files when all scares on an item are disabled.
+* Added on-demand **Scan / Rescan This Item** button and broadened binary compatibility to **Jellyfin 12.0+** (`targetAbi: 12.0.0.0`).
+
+### v1.0.0.0 (2026-12-03)
+* Initial release with hybrid jumpscare detection waterfall (`custom-jumpscares.json` → `WhenJumpScare.com` → `Where's The Jump?` → local FFmpeg audio-spike fallback), Moonfin-friendly standalone and merged `.srt` generation, daily scheduled task, and auto-scan on new imports.
 
 ---
 

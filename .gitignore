@@ -3,6 +3,7 @@ obj/
 dist/
 .vs/
 .vscode/
+.agent/
 *.user
 *.suo
 *.tmp

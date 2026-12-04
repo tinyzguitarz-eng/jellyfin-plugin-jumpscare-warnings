@@ -1,0 +1,31 @@
+# Patch Notes
+
+All notable changes to **Jellyfin Jumpscare Warnings** are documented in this file.
+
+---
+
+## v1.1.0.0 — 2026-12-04
+
+### Interactive Library & Jumpscare Manager GUI
+* **Two-Tab Dashboard UI:** Split **Dashboard → Plugins → Jumpscare Warnings** into **Library & Jumpscare Manager** (default) and **Scanner & Subtitle Settings**.
+* **Search & Filters:** Added instant search across Movie titles, TV Show names, and Episode titles, plus filters for **Media Type** (`All`, `Movies Only`, `TV Shows Only`) and **Status / Detection Source** (`Has Jumpscares`, `Has Enabled Jumpscares`, `No Jumpscares Found`, `Unscanned`, `Customized / Manual Edits`, `WhenJumpScare.com`, `Where's The Jump?`, `FFmpeg Audio`, `custom-jumpscares.json`, `Manual (Custom)`).
+* **Hierarchical Library Browser:** Click any **Movie**, or expand **TV Show → Season → Episode** dropdowns (matching shows and seasons auto-expand while searching or filtering).
+* **Per-Item Jumpscare Inspector:**
+  * Lists every detected jumpscare with its **timestamp** (`HH:MM:SS`), **severity** (`MAJOR` / `Minor`), **detection source** (`WhenJumpScare.com (TMDB)`, `Where's The Jump?`, `FFmpeg Audio Analysis` with confidence %, `custom-jumpscares.json`, or `Manual (Custom)`), and community notes.
+  * Added per-jumpscare **Enable / Disable** checkboxes (plus **Enable All** / **Disable All**) and inline **Custom Prompt / Trigger** editing.
+  * Added **Add Custom Jumpscare Trigger** form supporting `HH:MM:SS`, `MM:SS`, or raw seconds, `Major` / `Minor` severity, and custom warning text displayed directly in `.srt` countdowns and `NOW` cues (with **Delete** buttons for custom rows).
+  * Added **Scan / Rescan This Item** button right in the header for scanning individual items on demand or backfilling items scanned in `v1.0.0.0`.
+
+### Persistence, Subtitles & Compatibility
+* **Durable Overrides (`item-overrides.json`):** Stored user enable/disable edits, custom prompts, and custom triggers separately from `scan-cache.json` so clearing the scan cache or rescanning never wipes manual edits.
+* **Instant `.srt` Updates & Cleanup:** Saving edits or adding/deleting custom triggers immediately regenerates standalone and merged `.srt` files—and automatically deletes stale warning `.srt` sidecars if all scares on an item are disabled.
+* **Broadened Jellyfin 12.x Compatibility:** Built against `Jellyfin.Controller 12.0.0` (`targetAbi: 12.0.0.0`) so the plugin runs across all Jellyfin 12.0–12.4+ servers.
+
+---
+
+## v1.0.0.0 — 2026-12-03
+
+### Initial Release
+* **Hybrid Detection Waterfall:** `custom-jumpscares.json` → `WhenJumpScare.com` (TMDB-matched sitemap + JSON-LD) → `Where's The Jump?` (Title + Year + IMDb-verified) → local `jellyfin-ffmpeg` 4 kHz mono PCM quiet-to-loud transient detector.
+* **Moonfin-Friendly `.srt` Output:** Generates standard UTF-8 standalone warning tracks (`*.en.Jumpscare-Warnings.srt`) and non-overlapping interval-split merged dialogue + warning tracks (`*.en.Jumpscare-Merged.srt`), including FFmpeg extraction of embedded MKV/MP4 text subtitles.
+* **Automation & Settings:** Added daily scheduled library scan task, automatic scan hook for newly imported movies/episodes, persistent `scan-cache.json`, and Jellyfin Dashboard configuration page.
