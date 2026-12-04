@@ -9,13 +9,22 @@
     "owner": "tinyzguitarz-eng",
     "versions": [
       {
+        "version": "1.2.1.0",
+        "targetAbi": "12.0.0.0",
+        "framework": "net10.0",
+        "sourceUrl": "https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases/download/v1.2.1.0/jellyfin-jumpscare-warnings_1.2.1.0.zip",
+        "checksum": "f4a56ae0e552c03badced332cbe4c2cd",
+        "changelog": "Major Jumpscares Only now keeps minor scares listed in the Manager GUI as unchecked/disabled by default (matching .srt output), and reveals a conditional 'Ignore and delete minor scares completely' checkbox that ignores minor scares on future scans and deletes existing scanned minor scares.",
+        "timestamp": "2026-12-04T15:35:30Z"
+      },
+      {
         "version": "1.2.0.0",
         "targetAbi": "12.0.0.0",
         "framework": "net10.0",
         "sourceUrl": "https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases/download/v1.2.0.0/jellyfin-jumpscare-warnings_1.2.0.0.zip",
         "checksum": "e1bdca824556dd5ec616d2fb26707064",
         "changelog": "Overhauled 16 kHz multi-band audio detector with dialogue, scene-cut, and action-sequence false-positive rejection, tighter Low/Balanced/High presets, plus cached audio profiles and one-click Save & Re-apply Tuning button.",
-        "timestamp": "2026-12-04T14:39:24Z"
+        "timestamp": "2026-12-04T14:39:25Z"
       },
       {
         "version": "1.1.1.0",
