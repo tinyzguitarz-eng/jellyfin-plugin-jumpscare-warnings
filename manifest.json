@@ -2,11 +2,21 @@
   {
     "category": "General",
     "guid": "e3f8c2a1-7b4d-4e92-a813-5c9d2f1e6b40",
+    "imageUrl": "https://raw.githubusercontent.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/main/images/thumb.png",
     "name": "Jumpscare Warnings",
     "description": "Automatically detects jumpscares (hybrid community databases + local FFmpeg audio analysis) and generates Moonfin-friendly .srt warning and merged subtitle tracks.",
     "overview": "Generates standalone and merged .srt jumpscare countdown subtitles automatically.",
     "owner": "tinyzguitarz-eng",
     "versions": [
+      {
+        "version": "1.1.1.0",
+        "targetAbi": "12.0.0.0",
+        "framework": "net10.0",
+        "sourceUrl": "https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases/download/v1.1.1.0/jellyfin-jumpscare-warnings_1.1.1.0.zip",
+        "checksum": "fc6abf5f8374f8713d2361ddbf18e3aa",
+        "changelog": "Added automatic instant .srt timestamp backfill (imports existing v1.0.0.0 warning .srt timestamps without re-running FFmpeg) and added Retro Horror Cinema 16:9 plugin artwork for the Jellyfin Dashboard and Catalog.",
+        "timestamp": "2026-12-04T14:05:21Z"
+      },
       {
         "version": "1.1.0.0",
         "targetAbi": "12.0.0.0",
