@@ -126,7 +126,7 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>
     /// Minimum seconds between two separate audio-detected spikes.
     /// </summary>
-    public int AudioCooldownSeconds { get; set; } = 15;
+    public int AudioCooldownSeconds { get; set; } = 25;
 
     /// <summary>
     /// Ignore spikes in the first and last N seconds (opening logos and end credits).
@@ -136,7 +136,7 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>
     /// Maximum audio-detected spikes kept per hour of runtime (prevents noisy action movies from spamming).
     /// </summary>
-    public int MaxAudioDetectionsPerHour { get; set; } = 18;
+    public int MaxAudioDetectionsPerHour { get; set; } = 8;
 
     // --- Storage / TrueNAS ---
 

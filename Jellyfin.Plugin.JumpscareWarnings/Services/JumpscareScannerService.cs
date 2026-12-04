@@ -190,7 +190,7 @@ public sealed class JumpscareScannerService
 
             if (lookup is null && config.EnableFfmpegFallback)
             {
-                lookup = await _audioDetector.DetectAsync(item.Path, config, cancellationToken).ConfigureAwait(false);
+                lookup = await _audioDetector.DetectAsync(item.Path, config, cancellationToken, item.Id).ConfigureAwait(false);
             }
 
             List<JumpscareEvent> rawScannedEvents = [];
@@ -426,6 +426,69 @@ public sealed class JumpscareScannerService
             Movies = movies,
             Series = seriesList
         };
+    }
+
+    public async Task<int> ReapplyAudioTuningAsync(CancellationToken cancellationToken)
+    {
+        await _cache.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        await _overrides.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+
+        PluginConfiguration config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        List<ScanCacheEntry> allEntries = _cache.GetAllEntries();
+        int updatedCount = 0;
+
+        foreach (ScanCacheEntry entry in allEntries)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Only re-evaluate items whose source is AudioAnalysis or None (don't overwrite human database matches)
+            if (entry.Source != JumpscareSource.AudioAnalysis && entry.Source != JumpscareSource.None)
+            {
+                continue;
+            }
+
+            List<AudioWindowStats>? profile = await _audioDetector
+                .TryLoadCachedProfileAsync(entry.ItemId, DateTime.MinValue, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (profile is null || profile.Count < 40)
+            {
+                continue;
+            }
+
+            BaseItem? item = _libraryManager.GetItemById(entry.ItemId);
+            if (item is null || string.IsNullOrWhiteSpace(item.Path) || !File.Exists(item.Path))
+            {
+                continue;
+            }
+
+            List<JumpscareEvent> detected = FfmpegAudioDetector.AnalyzeWindows(
+                profile,
+                config.AudioSensitivity,
+                config.AudioCooldownSeconds,
+                config.AudioIgnoreEdgeSeconds,
+                config.MaxAudioDetectionsPerHour);
+
+            List<JumpscareEvent> stamped = detected.Select(ev =>
+            {
+                JumpscareEvent copy = ev.Clone();
+                copy.Source = JumpscareSource.AudioAnalysis;
+                copy.Id = JumpscareEvent.CreateScannedId(JumpscareSource.AudioAnalysis, copy.Timestamp);
+                copy.Enabled = true;
+                return copy;
+            }).ToList();
+
+            entry.ScannedEvents = stamped;
+            entry.HasStoredEvents = true;
+            entry.Source = stamped.Count > 0 ? JumpscareSource.AudioAnalysis : JumpscareSource.None;
+            await _cache.UpsertAsync(entry, cancellationToken).ConfigureAwait(false);
+
+            await RegenerateItemSubtitlesAsync(item, cancellationToken).ConfigureAwait(false);
+            updatedCount++;
+        }
+
+        _logger.LogInformation("Re-applied FFmpeg audio tuning to {Count} cached audio profiles.", updatedCount);
+        return updatedCount;
     }
 
     public async Task<int> BackfillLegacySrtEntriesAsync(CancellationToken cancellationToken)

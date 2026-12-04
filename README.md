@@ -52,8 +52,8 @@ For Jellyfin (and Moonfin) to automatically discover the generated `.srt` sideca
 
 ## Manual Drop-In Install (Alternative)
 
-1. Download `jellyfin-jumpscare-warnings_1.1.1.0.zip` from [Releases](https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases).
-2. Extract `Jellyfin.Plugin.JumpscareWarnings.dll`, `thumb.png`, and `meta.json` into `<jellyfin-config>/plugins/JumpscareWarnings_1.1.1.0/`.
+1. Download `jellyfin-jumpscare-warnings_1.2.0.0.zip` from [Releases](https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases).
+2. Extract `Jellyfin.Plugin.JumpscareWarnings.dll`, `thumb.png`, and `meta.json` into `<jellyfin-config>/plugins/JumpscareWarnings_1.2.0.0/`.
 3. Set ownership (`chown -R 568:568 ...` on TrueNAS) and restart Jellyfin.
 
 ---
@@ -61,6 +61,10 @@ For Jellyfin (and Moonfin) to automatically discover the generated `.srt` sideca
 ## Patch Notes
 
 Full history is maintained in [PATCH_NOTES.md](PATCH_NOTES.md).
+
+### v1.2.0.0 (2026-12-04)
+* **Overhauled 16 kHz Multi-Band Audio Detector:** Dramatically reduced false positives on dialogue spikes, normal scene transitions, and action sequences using sub-bass (`<220 Hz`) + high-frequency stinger (`>2.5 kHz`) spectral gating, `preP90` quiet-suspense verification, `p99` peak gating, and an action-scene volatility suppressor.
+* **Instant Audio Re-Tuning:** Caches compact binary audio profiles per scanned file and adds a **Save & Re-apply Tuning to Cached Audio Scans** button in Dashboard settings to re-evaluate sensitivity in seconds without re-running FFmpeg.
 
 ### v1.1.1.0 (2026-12-04)
 * Added **automatic instant `.srt` backfill** on startup and on-demand—imports timestamps and Major/Minor severities straight from existing `.Jumpscare-Warnings.srt` / `.Jumpscare-Merged.srt` files so `v1.0.0.0`-scanned titles populate in the GUI without re-running FFmpeg.

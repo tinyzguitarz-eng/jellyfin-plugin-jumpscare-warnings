@@ -4,6 +4,16 @@ All notable changes to **Jellyfin Jumpscare Warnings** are documented in this fi
 
 ---
 
+## v1.2.0.0 — 2026-12-04
+
+### Overhauled 16 kHz Multi-Band Audio Detector (Dialogue & Action False-Positive Rejection)
+* **16 kHz Multi-Band Analysis:** Upgraded local FFmpeg PCM streaming from 4 kHz to 16 kHz (`0–8 kHz`) and added per-window sub-bass (`<220 Hz`) and high-frequency stinger (`>2.5 kHz`) energy tracking to separate true horror stingers/impacts from mid-band spoken dialogue spikes.
+* **True Quiet-Suspense Gate (`preP90`):** Replaced median-only pre-scare checking (which was fooled by 2-second pauses between spoken sentences) with a 90th-percentile preceding quietness check over `[-5.0s, -0.75s]`.
+* **Action-Scene Volatility Suppressor & Tighter Presets:** Added `p99` movie-relative loudness gating, sustained shock follow-through (rejecting brief clicks/consonants), a `[-25s, -4s]` active action-sequence suppressor, and stricter `Low` / `Medium (Balanced)` / `High` thresholds (defaults updated to `25s` cooldown and `8` max detections/hour).
+* **Instant Re-Tuning Cache:** Saves a compact binary audio profile (`audio-profiles/{itemId}.bin`) per FFmpeg-scanned title and adds a **Save & Re-apply Tuning to Cached Audio Scans** button in Dashboard Settings so changing sensitivity recalculates cached scans and updates `.srt` files in seconds without re-running FFmpeg.
+
+---
+
 ## v1.1.1.0 — 2026-12-04
 
 ### Instant `.srt` Timestamp Backfill & Dashboard Artwork

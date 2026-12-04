@@ -551,8 +551,14 @@
                         </div>
                         <div class="inputContainer">
                             <label class="inputLabel inputLabelUnfocused" for="txtMaxAudioDetectionsPerHour">Max Audio Detections Per Hour</label>
-                            <input id="txtMaxAudioDetectionsPerHour" type="number" min="3" max="60" is="emby-input" />
+                            <input id="txtMaxAudioDetectionsPerHour" type="number" min="2" max="60" is="emby-input" />
                             <div class="fieldDescription">Caps noisy action titles to only the sharpest quiet-to-loud transitions.</div>
+                        </div>
+                        <div style="margin-top: 0.75em; margin-bottom: 1em;">
+                            <button id="btnReapplyAudioTuning" is="emby-button" type="button" class="raised">
+                                <span>Save &amp; Re-apply Tuning to Cached Audio Scans</span>
+                            </button>
+                            <div class="fieldDescription">Instantly recalculates jumpscares and updates <code>.srt</code> files for titles scanned with v1.2+ cached audio profiles (no FFmpeg re-scan needed).</div>
                         </div>
                     </div>
 
@@ -1201,9 +1207,9 @@
                     page.querySelector('#chkDistinguishEstimated').checked = config.DistinguishEstimatedWarnings;
 
                     page.querySelector('#selAudioSensitivity').value = config.AudioSensitivity || 'Medium';
-                    page.querySelector('#txtAudioCooldownSeconds').value = config.AudioCooldownSeconds || 15;
+                    page.querySelector('#txtAudioCooldownSeconds').value = config.AudioCooldownSeconds || 25;
                     page.querySelector('#txtAudioIgnoreEdgeSeconds').value = config.AudioIgnoreEdgeSeconds || 60;
-                    page.querySelector('#txtMaxAudioDetectionsPerHour').value = config.MaxAudioDetectionsPerHour || 18;
+                    page.querySelector('#txtMaxAudioDetectionsPerHour').value = config.MaxAudioDetectionsPerHour || 8;
                     page.querySelector('#txtFallbackOutputDirectory').value = config.FallbackOutputDirectory || '';
 
                     renderLibraries(config.SelectedLibraryIds || []);
@@ -1247,9 +1253,9 @@
                     config.DistinguishEstimatedWarnings = page.querySelector('#chkDistinguishEstimated').checked;
 
                     config.AudioSensitivity = page.querySelector('#selAudioSensitivity').value;
-                    config.AudioCooldownSeconds = parseInt(page.querySelector('#txtAudioCooldownSeconds').value, 10) || 15;
+                    config.AudioCooldownSeconds = parseInt(page.querySelector('#txtAudioCooldownSeconds').value, 10) || 25;
                     config.AudioIgnoreEdgeSeconds = parseInt(page.querySelector('#txtAudioIgnoreEdgeSeconds').value, 10) || 60;
-                    config.MaxAudioDetectionsPerHour = parseInt(page.querySelector('#txtMaxAudioDetectionsPerHour').value, 10) || 18;
+                    config.MaxAudioDetectionsPerHour = parseInt(page.querySelector('#txtMaxAudioDetectionsPerHour').value, 10) || 8;
                     config.FallbackOutputDirectory = page.querySelector('#txtFallbackOutputDirectory').value.trim();
 
                     ApiClient.updatePluginConfiguration(PLUGIN_ID, config).then(function (result) {
@@ -1257,6 +1263,32 @@
                     });
                 });
                 return false;
+            });
+
+            page.querySelector('#btnReapplyAudioTuning').addEventListener('click', function () {
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(PLUGIN_ID).then(function (config) {
+                    config.AudioSensitivity = page.querySelector('#selAudioSensitivity').value;
+                    config.AudioCooldownSeconds = parseInt(page.querySelector('#txtAudioCooldownSeconds').value, 10) || 25;
+                    config.AudioIgnoreEdgeSeconds = parseInt(page.querySelector('#txtAudioIgnoreEdgeSeconds').value, 10) || 60;
+                    config.MaxAudioDetectionsPerHour = parseInt(page.querySelector('#txtMaxAudioDetectionsPerHour').value, 10) || 8;
+                    return ApiClient.updatePluginConfiguration(PLUGIN_ID, config);
+                }).then(function () {
+                    return ajaxJson('POST', 'JumpscareWarnings/ReapplyAudioTuning');
+                }).then(function (res) {
+                    Dashboard.hideLoadingMsg();
+                    loadStats();
+                    loadCatalog(true);
+                    var count = (res && res.UpdatedCount !== undefined) ? res.UpdatedCount : 0;
+                    if (count > 0) {
+                        Dashboard.alert('Re-applied audio tuning to ' + count + ' cached audio profile(s) and updated their .srt files.');
+                    } else {
+                        Dashboard.alert('Audio tuning saved! No v1.2+ cached audio profiles found yet—use "Scan / Rescan This Item" (or Clear Scan Cache + Run Library Scan) once to build cached profiles.');
+                    }
+                }).catch(function () {
+                    Dashboard.hideLoadingMsg();
+                    Dashboard.alert('Failed to re-apply audio tuning. Check Jellyfin server logs.');
+                });
             });
 
             page.querySelector('#btnScanNow').addEventListener('click', function () {

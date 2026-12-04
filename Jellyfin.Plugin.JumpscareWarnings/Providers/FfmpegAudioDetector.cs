@@ -8,17 +8,22 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.JumpscareWarnings.Providers;
 
 /// <summary>
-/// Local FFmpeg audio-spike fallback detector.
-/// Streams mono 4 kHz f32le PCM directly from Jellyfin's bundled FFmpeg (zero temp files, minimal RAM)
-/// and detects sudden quiet-to-loud transients characteristic of horror jumpscares.
+/// Local FFmpeg audio-spike fallback detector (v2 — 16 kHz multi-band).
+/// Streams mono 16 kHz f32le PCM directly from Jellyfin's bundled FFmpeg (zero temp files, minimal RAM),
+/// computes broadband + sub-bass (&lt;220 Hz) + high-frequency (&gt;2.5 kHz) energy per 250ms window,
+/// rejects mid-band dialogue spikes and active action sequences, and caches a compact binary profile
+/// per item so sensitivity tuning can be re-applied in milliseconds without re-running FFmpeg.
 /// </summary>
 public sealed class FfmpegAudioDetector
 {
-    public const int SampleRateHz = 4000;
+    public const int SampleRateHz = 16000;
     public const double WindowDurationSeconds = 0.25;
-    private const int SamplesPerWindow = (int)(SampleRateHz * WindowDurationSeconds); // 1000 samples
-    private const int BytesPerWindow = SamplesPerWindow * sizeof(float); // 4000 bytes
+    private const int SamplesPerWindow = (int)(SampleRateHz * WindowDurationSeconds); // 4000 samples
+    private const int BytesPerWindow = SamplesPerWindow * sizeof(float); // 16000 bytes
     private const double SilenceFloorDbfs = -90.0;
+    private const double LowPassAlpha = 0.082; // ~220 Hz 1-pole low-pass at 16 kHz
+    private const uint ProfileMagic = 0x5057534A; // "JSWP"
+    private const int ProfileVersion = 1;
 
     private readonly IMediaEncoder _mediaEncoder;
     private readonly ILogger<FfmpegAudioDetector> _logger;
@@ -32,13 +37,61 @@ public sealed class FfmpegAudioDetector
     public async Task<JumpscareLookupResult?> DetectAsync(
         string mediaPath,
         PluginConfiguration config,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? itemId = null)
     {
         if (string.IsNullOrWhiteSpace(mediaPath) || !File.Exists(mediaPath))
         {
             return null;
         }
 
+        DateTime mediaLastWriteUtc = File.GetLastWriteTimeUtc(mediaPath);
+        List<AudioWindowStats>? windows = null;
+
+        if (itemId.HasValue)
+        {
+            windows = await TryLoadCachedProfileAsync(itemId.Value, mediaLastWriteUtc, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (windows is null)
+        {
+            windows = await ExtractAudioWindowsAsync(mediaPath, cancellationToken).ConfigureAwait(false);
+            if (windows is null || windows.Count < 40)
+            {
+                return null;
+            }
+
+            if (itemId.HasValue)
+            {
+                await SaveCachedProfileAsync(itemId.Value, mediaLastWriteUtc, windows, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        List<JumpscareEvent> detected = AnalyzeWindows(
+            windows,
+            config.AudioSensitivity,
+            config.AudioCooldownSeconds,
+            config.AudioIgnoreEdgeSeconds,
+            config.MaxAudioDetectionsPerHour);
+
+        _logger.LogInformation(
+            "FFmpeg audio analysis finished for '{Path}': {Windows} windows -> {Scares} candidate jumpscares (Sensitivity={Sens}).",
+            Path.GetFileName(mediaPath),
+            windows.Count,
+            detected.Count,
+            config.AudioSensitivity);
+
+        return new JumpscareLookupResult
+        {
+            Source = JumpscareSource.AudioAnalysis,
+            Events = detected
+        };
+    }
+
+    private async Task<List<AudioWindowStats>?> ExtractAudioWindowsAsync(
+        string mediaPath,
+        CancellationToken cancellationToken)
+    {
         string ffmpegPath = _mediaEncoder.EncoderPath;
         if (string.IsNullOrWhiteSpace(ffmpegPath))
         {
@@ -94,6 +147,8 @@ public sealed class FfmpegAudioDetector
             Stream stdout = process.StandardOutput.BaseStream;
             byte[] buffer = new byte[BytesPerWindow];
             long windowIndex = 0;
+            double lowPassState = 0.0;
+            float prevSample = 0f;
 
             while (true)
             {
@@ -117,7 +172,10 @@ public sealed class FfmpegAudioDetector
                 }
 
                 double sumSq = 0;
+                double lowSumSq = 0;
+                double highSumSq = 0;
                 double peak = 0;
+
                 for (int i = 0; i < sampleCount; i++)
                 {
                     float sample = BinaryPrimitives.ReadSingleLittleEndian(buffer.AsSpan(i * 4, 4));
@@ -133,18 +191,27 @@ public sealed class FfmpegAudioDetector
                     }
 
                     sumSq += sample * sample;
+
+                    lowPassState += LowPassAlpha * (sample - lowPassState);
+                    lowSumSq += lowPassState * lowPassState;
+
+                    double highDiff = (sample - prevSample) * 0.5;
+                    prevSample = sample;
+                    highSumSq += highDiff * highDiff;
                 }
 
                 double rms = Math.Sqrt(sumSq / sampleCount);
-                double rmsDbfs = rms > 1e-5 ? 20.0 * Math.Log10(rms) : SilenceFloorDbfs;
-                double peakDbfs = peak > 1e-5 ? 20.0 * Math.Log10(peak) : SilenceFloorDbfs;
+                double lowRms = Math.Sqrt(lowSumSq / sampleCount);
+                double highRms = Math.Sqrt(highSumSq / sampleCount);
 
                 windows.Add(new AudioWindowStats
                 {
                     StartSeconds = windowIndex * WindowDurationSeconds,
                     DurationSeconds = sampleCount / (double)SampleRateHz,
-                    RmsDbfs = Math.Max(rmsDbfs, SilenceFloorDbfs),
-                    PeakDbfs = Math.Max(peakDbfs, SilenceFloorDbfs)
+                    RmsDbfs = ToDbfs(rms),
+                    PeakDbfs = ToDbfs(peak),
+                    LowBandDbfs = ToDbfs(lowRms),
+                    HighBandDbfs = ToDbfs(highRms)
                 });
 
                 windowIndex++;
@@ -174,42 +241,207 @@ public sealed class FfmpegAudioDetector
             return null;
         }
 
-        if (windows.Count < 40)
+        return windows;
+    }
+
+    /// <summary>
+    /// Computes multi-band window statistics directly from raw 16 kHz mono float PCM samples.
+    /// Useful for deterministic unit testing with synthesized audio waveforms.
+    /// </summary>
+    public static List<AudioWindowStats> ComputeWindowStatsFromPcm(ReadOnlySpan<float> samples, int sampleRateHz = SampleRateHz)
+    {
+        int winSamples = Math.Max(1, (int)(sampleRateHz * WindowDurationSeconds));
+        var result = new List<AudioWindowStats>((samples.Length / winSamples) + 1);
+        double lowPassState = 0.0;
+        float prevSample = 0f;
+        int windowIndex = 0;
+
+        for (int offset = 0; offset < samples.Length; offset += winSamples)
+        {
+            int count = Math.Min(winSamples, samples.Length - offset);
+            double sumSq = 0;
+            double lowSumSq = 0;
+            double highSumSq = 0;
+            double peak = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                float sample = samples[offset + i];
+                double abs = Math.Abs(sample);
+                if (abs > peak)
+                {
+                    peak = abs;
+                }
+
+                sumSq += sample * sample;
+
+                lowPassState += LowPassAlpha * (sample - lowPassState);
+                lowSumSq += lowPassState * lowPassState;
+
+                double highDiff = (sample - prevSample) * 0.5;
+                prevSample = sample;
+                highSumSq += highDiff * highDiff;
+            }
+
+            result.Add(new AudioWindowStats
+            {
+                StartSeconds = windowIndex * WindowDurationSeconds,
+                DurationSeconds = count / (double)sampleRateHz,
+                RmsDbfs = ToDbfs(Math.Sqrt(sumSq / count)),
+                PeakDbfs = ToDbfs(peak),
+                LowBandDbfs = ToDbfs(Math.Sqrt(lowSumSq / count)),
+                HighBandDbfs = ToDbfs(Math.Sqrt(highSumSq / count))
+            });
+
+            windowIndex++;
+        }
+
+        return result;
+    }
+
+    public async Task<List<AudioWindowStats>?> TryLoadCachedProfileAsync(
+        Guid itemId,
+        DateTime expectedMediaLastWriteUtc,
+        CancellationToken cancellationToken)
+    {
+        string? path = GetProfilePath(itemId);
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
             return null;
         }
 
-        List<JumpscareEvent> detected = AnalyzeWindows(
-            windows,
-            config.AudioSensitivity,
-            config.AudioCooldownSeconds,
-            config.AudioIgnoreEdgeSeconds,
-            config.MaxAudioDetectionsPerHour);
-
-        _logger.LogInformation(
-            "FFmpeg audio analysis finished for '{Path}': {Windows} windows -> {Scares} candidate jumpscares.",
-            Path.GetFileName(mediaPath),
-            windows.Count,
-            detected.Count);
-
-        return new JumpscareLookupResult
+        try
         {
-            Source = JumpscareSource.AudioAnalysis,
-            Events = detected
-        };
+            byte[] bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+            if (bytes.Length < 20)
+            {
+                return null;
+            }
+
+            uint magic = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(0, 4));
+            int version = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(4, 4));
+            long savedTicks = BinaryPrimitives.ReadInt64LittleEndian(bytes.AsSpan(8, 8));
+            int count = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(16, 4));
+
+            if (magic != ProfileMagic || version != ProfileVersion || count < 40)
+            {
+                return null;
+            }
+
+            if (expectedMediaLastWriteUtc != DateTime.MinValue && savedTicks != expectedMediaLastWriteUtc.Ticks)
+            {
+                return null;
+            }
+
+            int expectedLen = 20 + (count * 20);
+            if (bytes.Length < expectedLen)
+            {
+                return null;
+            }
+
+            var windows = new List<AudioWindowStats>(count);
+            int offset = 20;
+            for (int i = 0; i < count; i++)
+            {
+                float startSec = BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(offset, 4));
+                float rms = BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(offset + 4, 4));
+                float peak = BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(offset + 8, 4));
+                float low = BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(offset + 12, 4));
+                float high = BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(offset + 16, 4));
+                offset += 20;
+
+                windows.Add(new AudioWindowStats
+                {
+                    StartSeconds = startSec,
+                    DurationSeconds = WindowDurationSeconds,
+                    RmsDbfs = rms,
+                    PeakDbfs = peak,
+                    LowBandDbfs = low,
+                    HighBandDbfs = high
+                });
+            }
+
+            return windows;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Could not read cached audio profile for item {ItemId}.", itemId);
+            return null;
+        }
+    }
+
+    public async Task SaveCachedProfileAsync(
+        Guid itemId,
+        DateTime mediaLastWriteUtc,
+        IReadOnlyList<AudioWindowStats> windows,
+        CancellationToken cancellationToken)
+    {
+        string? path = GetProfilePath(itemId);
+        if (string.IsNullOrWhiteSpace(path) || windows.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            string? dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            byte[] bytes = new byte[20 + (windows.Count * 20)];
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(0, 4), ProfileMagic);
+            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4, 4), ProfileVersion);
+            BinaryPrimitives.WriteInt64LittleEndian(bytes.AsSpan(8, 8), mediaLastWriteUtc.Ticks);
+            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(16, 4), windows.Count);
+
+            int offset = 20;
+            for (int i = 0; i < windows.Count; i++)
+            {
+                AudioWindowStats w = windows[i];
+                BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(offset, 4), (float)w.StartSeconds);
+                BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(offset + 4, 4), (float)w.RmsDbfs);
+                BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(offset + 8, 4), (float)w.PeakDbfs);
+                BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(offset + 12, 4), (float)w.LowBandDbfs);
+                BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(offset + 16, 4), (float)w.HighBandDbfs);
+                offset += 20;
+            }
+
+            string tmp = path + ".tmp";
+            await File.WriteAllBytesAsync(tmp, bytes, cancellationToken).ConfigureAwait(false);
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Could not save cached audio profile for item {ItemId}.", itemId);
+        }
+    }
+
+    private static string? GetProfilePath(Guid itemId)
+    {
+        string? dataDir = Plugin.Instance?.DataFolderPath;
+        if (string.IsNullOrWhiteSpace(dataDir))
+        {
+            return null;
+        }
+
+        return Path.Combine(dataDir, "audio-profiles", $"{itemId:N}.bin");
     }
 
     /// <summary>
-    /// Pure, deterministic quiet-to-loud transient detector operating on 250ms audio window statistics.
+    /// Strict horror-jumpscare detector operating on 250ms multi-band audio windows.
+    /// Rejects dialogue spikes after short pauses, normal scene transitions, brief pops,
+    /// and loud surges inside ongoing action sequences.
     /// </summary>
     public static List<JumpscareEvent> AnalyzeWindows(
         IReadOnlyList<AudioWindowStats> windows,
         AudioSensitivity sensitivity,
-        int cooldownSeconds = 15,
+        int cooldownSeconds = 25,
         int ignoreEdgeSeconds = 60,
-        int maxDetectionsPerHour = 18)
+        int maxDetectionsPerHour = 8)
     {
-        if (windows.Count == 0)
+        if (windows.Count < 40)
         {
             return [];
         }
@@ -219,7 +451,6 @@ public sealed class FfmpegAudioDetector
             ? ignoreEdgeSeconds
             : Math.Min(ignoreEdgeSeconds, totalDurationSeconds * 0.08);
 
-        // Compute adaptive movie-wide loudness reference (95th percentile of active non-silent windows)
         var activeRms = windows
             .Where(w => w.RmsDbfs > -65.0)
             .Select(w => w.RmsDbfs)
@@ -231,29 +462,46 @@ public sealed class FfmpegAudioDetector
             return [];
         }
 
-        double p95Rms = activeRms[(int)Math.Min(activeRms.Count - 1, activeRms.Count * 0.95)];
+        double p50Rms = Percentile(activeRms, 0.50);
+        double p90Rms = Percentile(activeRms, 0.90);
+        double p99Rms = Percentile(activeRms, 0.99);
 
-        // Sensitivity thresholds:
-        // - minJumpAboveBaselineDb: how much louder than the preceding quiet 5s suspense baseline
-        // - minImmediateOnsetDb: how sharp the instant spike is over the preceding 0.5s
-        // - maxBelowP95Db: spike must reach close to the movie's loudest moments
-        // - minPeakDbfs: absolute peak amplitude floor
-        // - majorJumpDb: threshold for classifying as Major vs Minor
-        (double minJumpAboveBaselineDb, double minImmediateOnsetDb, double maxBelowP95Db, double minPeakDbfs, double majorJumpDb) = sensitivity switch
+        // Multi-band spectral percentiles (only applied when multi-band data was computed)
+        bool hasSpectralBands = windows.Any(w => w.LowBandDbfs > -88.0 || w.HighBandDbfs > -88.0);
+        double p98LowBand = SilenceFloorDbfs;
+        double p98HighBand = SilenceFloorDbfs;
+        if (hasSpectralBands)
         {
-            AudioSensitivity.Low => (22.0, 14.0, 4.0, -8.0, 27.0),
-            AudioSensitivity.High => (15.0, 9.5, 9.0, -14.0, 21.0),
-            _ => (18.5, 11.5, 6.5, -11.0, 24.0) // Medium
+            var activeLow = windows.Where(w => w.LowBandDbfs > -75.0).Select(w => w.LowBandDbfs).OrderBy(v => v).ToList();
+            var activeHigh = windows.Where(w => w.HighBandDbfs > -75.0).Select(w => w.HighBandDbfs).OrderBy(v => v).ToList();
+            if (activeLow.Count >= 20) p98LowBand = Percentile(activeLow, 0.98);
+            if (activeHigh.Count >= 20) p98HighBand = Percentile(activeHigh, 0.98);
+        }
+
+        // Strict calibrated presets:
+        // - minJumpAboveP90Db: surge above the 90th percentile of preceding [-5.0s, -0.75s] (kills dialogue pauses!)
+        // - minJumpAboveMedianDb: surge above median of preceding [-5.0s, -0.75s]
+        // - minImmediateOnsetDb: sharp onset over preceding 0.5s-0.75s
+        // - maxBelowP99Db: must reach top 1% loudness of the entire film
+        // - minPeakDbfs: absolute sample peak floor
+        // - maxPreP90AboveMedianDb: preceding 4.5s must be genuinely quiet relative to movie median
+        // - majorJumpAboveP90Db: threshold for Major classification
+        (double minJumpAboveP90Db, double minJumpAboveMedianDb, double minImmediateOnsetDb, double maxBelowP99Db, double minPeakDbfs, double maxPreP90AboveMedianDb, double majorJumpAboveP90Db) = sensitivity switch
+        {
+            AudioSensitivity.Low => (22.0, 26.0, 18.0, 2.5, -3.5, 3.0, 24.0),
+            AudioSensitivity.High => (14.5, 19.0, 12.0, 7.0, -8.5, 7.5, 20.5),
+            _ => (18.5, 23.0, 15.0, 4.5, -5.5, 5.0, 23.0) // Medium (Balanced)
         };
 
-        int baselineLookbackStart = (int)Math.Round(6.0 / WindowDurationSeconds); // 6.0s back
-        int baselineLookbackEnd = (int)Math.Round(0.75 / WindowDurationSeconds);  // 0.75s back
-        int onsetLookback = (int)Math.Round(0.5 / WindowDurationSeconds);         // 0.5s back
+        int preLookbackStart = (int)Math.Round(5.0 / WindowDurationSeconds);   // 5.0s back (20 windows)
+        int preLookbackEnd = (int)Math.Round(0.75 / WindowDurationSeconds);    // 0.75s back (3 windows)
+        int actionLookbackStart = (int)Math.Round(25.0 / WindowDurationSeconds); // 25s back
+        int actionLookbackEnd = (int)Math.Round(4.0 / WindowDurationSeconds);    // 4s back
 
-        var candidates = new List<(double TimeSeconds, double Score, double JumpDb, bool IsMajor)>();
-        var baselineScratch = new List<double>(baselineLookbackStart);
+        var candidates = new List<(double TimeSeconds, double Score, bool IsMajor)>();
+        var preScratch = new List<double>(preLookbackStart);
 
-        for (int i = baselineLookbackStart; i < windows.Count; i++)
+        for (int i = preLookbackStart; i < windows.Count - 1; i++)
         {
             AudioWindowStats w = windows[i];
             if (w.StartSeconds < effectiveEdge || w.StartSeconds > totalDurationSeconds - effectiveEdge)
@@ -261,34 +509,114 @@ public sealed class FfmpegAudioDetector
                 continue;
             }
 
-            // Must actually be a loud moment relative to this movie
-            if (w.RmsDbfs < p95Rms - maxBelowP95Db || w.PeakDbfs < minPeakDbfs)
+            // 1. Must hit near the top 1% loudness of the movie + strong true peak + absolute floor
+            if (w.RmsDbfs < p99Rms - maxBelowP99Db || w.PeakDbfs < minPeakDbfs || w.RmsDbfs < -18.0)
             {
                 continue;
             }
 
-            // Preceding quiet context median RMS in [-6.0s, -0.75s]
-            baselineScratch.Clear();
-            for (int j = i - baselineLookbackStart; j <= i - baselineLookbackEnd; j++)
+            // 2. Sustained shock follow-through (rejects single-consonant pops / brief clicks)
+            double neighborRms = Math.Max(windows[i + 1].RmsDbfs, windows[i - 1].RmsDbfs);
+            if (neighborRms < w.RmsDbfs - 9.0)
             {
-                baselineScratch.Add(windows[j].RmsDbfs);
+                continue;
             }
 
-            baselineScratch.Sort();
-            double baselineMedian = baselineScratch[baselineScratch.Count / 2];
-
-            // Immediate onset over previous 0.5s (minimum of previous 2 windows)
-            double prevNear = Math.Min(windows[i - 1].RmsDbfs, windows[Math.Max(0, i - onsetLookback)].RmsDbfs);
-
-            double jumpAboveBaseline = w.RmsDbfs - baselineMedian;
-            double immediateOnset = w.RmsDbfs - prevNear;
-
-            if (jumpAboveBaseline >= minJumpAboveBaselineDb && immediateOnset >= minImmediateOnsetDb)
+            // 3. True quiet suspense gate over [-5.0s, -0.75s]: check BOTH median and 90th percentile
+            preScratch.Clear();
+            for (int j = i - preLookbackStart; j <= i - preLookbackEnd; j++)
             {
-                double score = jumpAboveBaseline + (0.6 * immediateOnset) + Math.Max(0, w.PeakDbfs + 12.0);
-                bool isMajor = jumpAboveBaseline >= majorJumpDb && w.PeakDbfs >= -6.0;
-                candidates.Add((w.StartSeconds, score, jumpAboveBaseline, isMajor));
+                preScratch.Add(windows[j].RmsDbfs);
             }
+
+            preScratch.Sort();
+            double preMedian = Percentile(preScratch, 0.50);
+            double preP90 = Percentile(preScratch, 0.90);
+
+            if (preP90 > p50Rms + maxPreP90AboveMedianDb)
+            {
+                continue;
+            }
+
+            double jumpAboveP90 = w.RmsDbfs - preP90;
+            double jumpAboveMedian = w.RmsDbfs - preMedian;
+            if (jumpAboveP90 < minJumpAboveP90Db || jumpAboveMedian < minJumpAboveMedianDb)
+            {
+                continue;
+            }
+
+            // 4. Immediate sharp onset over [-0.75s, -0.50s] (allows 1 straddling transition window at i-1)
+            double immediatePre = Math.Max(windows[i - 2].RmsDbfs, windows[i - 3].RmsDbfs);
+            double immediateOnset = w.RmsDbfs - immediatePre;
+            if (immediateOnset < minImmediateOnsetDb)
+            {
+                continue;
+            }
+
+            // 5. Multi-band dialogue rejection: require real sub-bass impact OR high-frequency stinger/crash
+            //    (mid-band-only speech spikes fail both bands compared to cinematic impacts/stingers)
+            if (hasSpectralBands)
+            {
+                bool hasLowImpact = p98LowBand > -70.0 && w.LowBandDbfs >= p98LowBand - 6.0;
+                bool hasHighStinger = p98HighBand > -70.0 && w.HighBandDbfs >= p98HighBand - 6.0;
+                if (!hasLowImpact && !hasHighStinger)
+                {
+                    continue;
+                }
+            }
+
+            // 6. Action-scene volatility gate: reject surges inside an already loud action sequence [-25s, -4s]
+            int actStart = Math.Max(0, i - actionLookbackStart);
+            int actEnd = Math.Max(actStart, i - actionLookbackEnd);
+            int actTotal = actEnd - actStart + 1;
+            if (actTotal >= 20)
+            {
+                int loudActionCount = 0;
+                double loudCutoff = Math.Max(p90Rms - 3.0, Math.Max(p50Rms + 10.0, -24.0));
+                for (int j = actStart; j <= actEnd; j++)
+                {
+                    if (windows[j].RmsDbfs >= loudCutoff)
+                    {
+                        loudActionCount++;
+                    }
+                }
+
+                if ((double)loudActionCount / actTotal > 0.30)
+                {
+                    continue;
+                }
+            }
+
+            // 7. Post-onset sustained-plateau rejection: if [+4.0s, +16.0s] stays pinned near the spike's
+            //    own RMS level (>= 65% of windows within 3.5 dB of w.RmsDbfs), it's a smash-cut into a
+            //    sustained loud action scene or music cue rather than a transient jumpscare stinger.
+            int postStart = i + (int)Math.Round(4.0 / WindowDurationSeconds);
+            int postEnd = Math.Min(windows.Count - 1, i + (int)Math.Round(16.0 / WindowDurationSeconds));
+            int postTotal = postEnd - postStart + 1;
+            if (postTotal >= 20)
+            {
+                int sustainedCount = 0;
+                double plateauCutoff = w.RmsDbfs - 3.5;
+                for (int j = postStart; j <= postEnd; j++)
+                {
+                    if (windows[j].RmsDbfs >= plateauCutoff)
+                    {
+                        sustainedCount++;
+                    }
+                }
+
+                if ((double)sustainedCount / postTotal >= 0.65)
+                {
+                    continue;
+                }
+            }
+
+            double score = jumpAboveP90 + (0.5 * immediateOnset) + Math.Max(0, w.PeakDbfs + 8.0);
+            bool isMajor = jumpAboveP90 >= majorJumpAboveP90Db &&
+                           w.PeakDbfs >= -3.5 &&
+                           w.RmsDbfs >= p99Rms - 2.0;
+
+            candidates.Add((w.StartSeconds, score, isMajor));
         }
 
         if (candidates.Count == 0)
@@ -296,9 +624,8 @@ public sealed class FfmpegAudioDetector
             return [];
         }
 
-        // Cluster adjacent detections within cooldownSeconds:
-        // keep the onset timestamp of the cluster with the highest peak score/severity.
-        int effectiveCooldown = Math.Max(3, cooldownSeconds);
+        // Cluster adjacent detections within cooldownSeconds
+        int effectiveCooldown = Math.Max(5, cooldownSeconds);
         var clustered = new List<(double TimeSeconds, double Score, bool IsMajor)>();
 
         double clusterStart = candidates[0].TimeSeconds;
@@ -331,9 +658,9 @@ public sealed class FfmpegAudioDetector
 
         clustered.Add((clusterStart, clusterBestScore, clusterIsMajor));
 
-        // Cap total detections proportionally to runtime so action movies don't get spammed
+        // Cap total detections proportionally to runtime
         double hours = Math.Max(0.5, totalDurationSeconds / 3600.0);
-        int maxAllowed = Math.Max(3, (int)Math.Ceiling(hours * Math.Max(3, maxDetectionsPerHour)));
+        int maxAllowed = Math.Max(2, (int)Math.Ceiling(hours * Math.Max(2, maxDetectionsPerHour)));
         if (clustered.Count > maxAllowed)
         {
             clustered = clustered
@@ -348,10 +675,26 @@ public sealed class FfmpegAudioDetector
             {
                 Timestamp = TimeSpan.FromSeconds(c.TimeSeconds),
                 Severity = c.IsMajor ? JumpscareSeverity.Major : JumpscareSeverity.Minor,
-                Confidence = Math.Clamp(c.Score / 45.0, 0.35, 0.99)
+                Confidence = Math.Clamp(c.Score / 48.0, 0.40, 0.99)
             })
             .OrderBy(e => e.Timestamp)
             .ToList();
+    }
+
+    private static double ToDbfs(double linear)
+    {
+        return linear > 1e-5 ? Math.Max(20.0 * Math.Log10(linear), SilenceFloorDbfs) : SilenceFloorDbfs;
+    }
+
+    private static double Percentile(IReadOnlyList<double> sorted, double p)
+    {
+        if (sorted.Count == 0)
+        {
+            return SilenceFloorDbfs;
+        }
+
+        int idx = (int)Math.Clamp(Math.Floor(p * (sorted.Count - 1)), 0, sorted.Count - 1);
+        return sorted[idx];
     }
 
     private static void TryKill(Process process)

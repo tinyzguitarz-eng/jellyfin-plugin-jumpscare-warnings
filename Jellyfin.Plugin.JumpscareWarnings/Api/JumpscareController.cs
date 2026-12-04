@@ -142,6 +142,14 @@ public sealed class JumpscareController : ControllerBase
         return Ok(detail);
     }
 
+    [HttpPost("ReapplyAudioTuning")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult> ReapplyAudioTuning(CancellationToken cancellationToken)
+    {
+        int updatedCount = await _scanner.ReapplyAudioTuningAsync(cancellationToken).ConfigureAwait(false);
+        return Ok(new { UpdatedCount = updatedCount });
+    }
+
     [HttpPost("ClearCache")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> ClearCache(CancellationToken cancellationToken)

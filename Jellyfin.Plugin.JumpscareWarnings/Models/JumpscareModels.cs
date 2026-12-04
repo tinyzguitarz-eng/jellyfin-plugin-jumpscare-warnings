@@ -162,6 +162,10 @@ public sealed class AudioWindowStats
     public double RmsDbfs { get; set; }
 
     public double PeakDbfs { get; set; }
+
+    public double LowBandDbfs { get; set; } = -90.0;
+
+    public double HighBandDbfs { get; set; } = -90.0;
 }
 
 public sealed class ItemOverrideEntry

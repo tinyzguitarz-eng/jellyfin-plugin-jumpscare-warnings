@@ -129,40 +129,56 @@ public sealed class ProviderParsingTests
 public sealed class AudioDetectorTests
 {
     [Fact]
-    public void AnalyzeWindows_DetectsQuietToLoudSpike_AndIgnoresSustainedAction()
+    public void AnalyzeWindows_DetectsTrueBroadbandJumpscare_AndRejectsDialogueSceneCutsAndAction()
     {
-        // Build a synthetic 20-minute audio timeline (4 windows/sec = 4800 windows)
+        // Build a synthetic 20-minute multi-band timeline (4 windows/sec = 4800 windows)
         var windows = new List<AudioWindowStats>();
         for (int i = 0; i < 4800; i++)
         {
             double sec = i * FfmpegAudioDetector.WindowDurationSeconds;
-            double rms = -38.0; // quiet room tone
-            double peak = -30.0;
+            double rms = -42.0;      // quiet suspense room tone
+            double peak = -34.0;
+            double lowBand = -46.0;
+            double highBand = -50.0;
 
-            // 1. Opening logo spike at 15s (should be ignored by 60s edge buffer)
-            if (sec >= 15.0 && sec < 15.5)
+            // 1. Opening logo spike at 15s (ignored by 60s edge buffer)
+            if (sec >= 15.0 && sec < 15.75)
             {
-                rms = -6.0;
-                peak = -1.0;
+                rms = -7.0; peak = -1.0; lowBand = -10.0; highBand = -12.0;
             }
-            // 2. Classic jumpscare at 300.0s (5:00) after quiet suspense -> SHOULD DETECT as Major
+            // 2. Classic horror jumpscare at 300.0s (5:00) after quiet suspense -> SHOULD DETECT as Major
             else if (sec >= 300.0 && sec < 301.25)
             {
-                rms = -8.0;
-                peak = -2.0;
+                rms = -8.0; peak = -1.5; lowBand = -11.0; highBand = -12.0;
             }
-            // 3. Sustained loud car chase from 600s to 640s (slow ramp up, stays loud) -> SHOULD NOT SPAM
-            else if (sec >= 600.0 && sec < 640.0)
+            // 3. Active dialogue scene (420s-440s) with 2s pauses + sudden shouted line at 434s -> MUST REJECT
+            else if ((sec >= 420.0 && sec < 423.0) || (sec >= 426.0 && sec < 429.0) || (sec >= 431.0 && sec < 432.0))
             {
-                double ramp = Math.Min(1.0, (sec - 600.0) / 8.0);
-                rms = -38.0 + (ramp * 24.0); // gradual 8s swell up to -14 dBFS
-                peak = rms + 4.0;
+                rms = -22.0; peak = -12.0; lowBand = -40.0; highBand = -38.0;
             }
-            // 4. Moderate scare at 900.0s (15:00) -> SHOULD DETECT
-            else if (sec >= 900.0 && sec < 900.75)
+            else if (sec >= 434.0 && sec < 435.0)
             {
-                rms = -12.0;
-                peak = -5.0;
+                // Shouted dialogue line: strong mid-band RMS & peak, weak sub-bass & weak high stinger
+                rms = -11.0; peak = -4.0; lowBand = -34.0; highBand = -32.0;
+            }
+            // 4. Normal scene transition at 540s (quiet room -> normal street/music) -> MUST REJECT
+            else if (sec >= 540.0 && sec < 560.0)
+            {
+                rms = -20.0; peak = -10.0; lowBand = -24.0; highBand = -28.0;
+            }
+            // 5. Active action shootout (650s-672s), brief 4s lull, then explosion at 678s -> MUST REJECT (action volatility)
+            else if (sec >= 650.0 && sec < 672.0)
+            {
+                rms = -12.0; peak = -3.0; lowBand = -14.0; highBand = -16.0;
+            }
+            else if (sec >= 678.0 && sec < 679.25)
+            {
+                rms = -9.0; peak = -2.0; lowBand = -11.0; highBand = -13.0;
+            }
+            // 6. Real second scare at 900.0s (15:00) after genuine quiet tension -> SHOULD DETECT
+            else if (sec >= 900.0 && sec < 901.0)
+            {
+                rms = -11.0; peak = -4.0; lowBand = -14.0; highBand = -15.0;
             }
 
             windows.Add(new AudioWindowStats
@@ -170,21 +186,51 @@ public sealed class AudioDetectorTests
                 StartSeconds = sec,
                 DurationSeconds = FfmpegAudioDetector.WindowDurationSeconds,
                 RmsDbfs = rms,
-                PeakDbfs = peak
+                PeakDbfs = peak,
+                LowBandDbfs = lowBand,
+                HighBandDbfs = highBand
             });
         }
 
         List<JumpscareEvent> detected = FfmpegAudioDetector.AnalyzeWindows(
             windows,
             AudioSensitivity.Medium,
-            cooldownSeconds: 15,
+            cooldownSeconds: 25,
             ignoreEdgeSeconds: 60,
-            maxDetectionsPerHour: 18);
+            maxDetectionsPerHour: 8);
 
         Assert.Equal(2, detected.Count);
         Assert.InRange(detected[0].Timestamp.TotalSeconds, 299.5, 300.5);
         Assert.Equal(JumpscareSeverity.Major, detected[0].Severity);
         Assert.InRange(detected[1].Timestamp.TotalSeconds, 899.5, 900.5);
+    }
+
+    [Fact]
+    public void ComputeWindowStatsFromPcm_SeparatesSpeechMidBandFromSubBassAndHighStinger()
+    {
+        int sr = FfmpegAudioDetector.SampleRateHz;
+        int samplesPerWin = (int)(sr * FfmpegAudioDetector.WindowDurationSeconds);
+
+        // 1. Pure 700 Hz speech-band tone
+        float[] speechPcm = new float[samplesPerWin];
+        for (int i = 0; i < samplesPerWin; i++)
+        {
+            speechPcm[i] = (float)(0.5 * Math.Sin(2.0 * Math.PI * 700.0 * i / sr));
+        }
+
+        // 2. Sub-bass 80 Hz boom + 5000 Hz shriek stinger
+        float[] scarePcm = new float[samplesPerWin];
+        for (int i = 0; i < samplesPerWin; i++)
+        {
+            scarePcm[i] = (float)(0.45 * Math.Sin(2.0 * Math.PI * 80.0 * i / sr) +
+                                  0.45 * Math.Sin(2.0 * Math.PI * 5000.0 * i / sr));
+        }
+
+        AudioWindowStats speechWin = FfmpegAudioDetector.ComputeWindowStatsFromPcm(speechPcm, sr)[0];
+        AudioWindowStats scareWin = FfmpegAudioDetector.ComputeWindowStatsFromPcm(scarePcm, sr)[0];
+
+        Assert.True(scareWin.LowBandDbfs > speechWin.LowBandDbfs + 8.0, "Sub-bass boom should strongly exceed mid-band speech in LowBandDbfs.");
+        Assert.True(scareWin.HighBandDbfs > speechWin.HighBandDbfs + 8.0, "High-frequency stinger should strongly exceed mid-band speech in HighBandDbfs.");
     }
 }
 

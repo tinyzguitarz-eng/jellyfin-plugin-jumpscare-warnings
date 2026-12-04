@@ -106,6 +106,11 @@ public sealed class JumpscareCacheService
         return false;
     }
 
+    public List<ScanCacheEntry> GetAllEntries()
+    {
+        return _entries.Values.ToList();
+    }
+
     public List<ScanCacheEntry> GetEntriesNeedingBackfill()
     {
         return _entries.Values
