@@ -52,8 +52,8 @@ For Jellyfin (and Moonfin) to automatically discover the generated `.srt` sideca
 
 ## Manual Drop-In Install (Alternative)
 
-1. Download `jellyfin-jumpscare-warnings_1.1.0.0.zip` from [Releases](https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases).
-2. Extract `Jellyfin.Plugin.JumpscareWarnings.dll` and `meta.json` into `<jellyfin-config>/plugins/JumpscareWarnings_1.1.0.0/`.
+1. Download `jellyfin-jumpscare-warnings_1.1.1.0.zip` from [Releases](https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases).
+2. Extract `Jellyfin.Plugin.JumpscareWarnings.dll`, `thumb.png`, and `meta.json` into `<jellyfin-config>/plugins/JumpscareWarnings_1.1.1.0/`.
 3. Set ownership (`chown -R 568:568 ...` on TrueNAS) and restart Jellyfin.
 
 ---
@@ -61,6 +61,10 @@ For Jellyfin (and Moonfin) to automatically discover the generated `.srt` sideca
 ## Patch Notes
 
 Full history is maintained in [PATCH_NOTES.md](PATCH_NOTES.md).
+
+### v1.1.1.0 (2026-12-04)
+* Added **automatic instant `.srt` backfill** on startup and on-demand—imports timestamps and Major/Minor severities straight from existing `.Jumpscare-Warnings.srt` / `.Jumpscare-Merged.srt` files so `v1.0.0.0`-scanned titles populate in the GUI without re-running FFmpeg.
+* Added custom 16:9 **Retro Horror Cinema** plugin artwork (`thumb.png` / `imageUrl`) for the Jellyfin Dashboard and Plugin Catalog.
 
 ### v1.1.0.0 (2026-12-04)
 * Added the interactive **Library & Jumpscare Manager** tab in **Dashboard → Plugins → Jumpscare Warnings** with live search, media/status/source filters, and **TV Show → Season → Episode** dropdowns.

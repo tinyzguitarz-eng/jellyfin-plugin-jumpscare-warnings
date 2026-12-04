@@ -106,11 +106,34 @@ public sealed class JumpscareCacheService
         return false;
     }
 
+    public List<ScanCacheEntry> GetEntriesNeedingBackfill()
+    {
+        return _entries.Values
+            .Where(e => e.ScareCount > 0 && !e.HasStoredEvents)
+            .ToList();
+    }
+
     public async Task UpsertAsync(ScanCacheEntry entry, CancellationToken cancellationToken)
     {
         await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
         _entries[entry.ItemId] = entry;
         await PersistAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task UpsertBatchAsync(IEnumerable<ScanCacheEntry> entries, CancellationToken cancellationToken)
+    {
+        await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        bool any = false;
+        foreach (ScanCacheEntry entry in entries)
+        {
+            _entries[entry.ItemId] = entry;
+            any = true;
+        }
+
+        if (any)
+        {
+            await PersistAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     public async Task ClearAsync(CancellationToken cancellationToken)

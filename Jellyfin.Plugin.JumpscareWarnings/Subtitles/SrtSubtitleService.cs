@@ -537,6 +537,168 @@ public sealed partial class SrtSubtitleService
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Extracts jumpscare timestamps, severities, and optional descriptions back out of a previously
+    /// generated .Jumpscare-Warnings.srt or .Jumpscare-Merged.srt file so v1.0.0.0 cache entries
+    /// can be backfilled instantaneously without re-running FFmpeg or web lookups.
+    /// </summary>
+    public static List<JumpscareEvent> ExtractEventsFromGeneratedSrt(
+        string srtContent,
+        JumpscareSource fallbackSource,
+        int leadTimeSeconds = 5)
+    {
+        List<SrtCue> cues = ParseSrt(srtContent);
+        if (cues.Count == 0)
+        {
+            return [];
+        }
+
+        int clampedLead = Math.Clamp(leadTimeSeconds, 2, 15);
+        var events = new List<JumpscareEvent>();
+
+        for (int i = 0; i < cues.Count; i++)
+        {
+            SrtCue cue = cues[i];
+            string[] lines = cue.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (lines.Length == 0)
+            {
+                continue;
+            }
+
+            string header = lines[0];
+            bool hasWarningBadge = header.StartsWith("[!]", StringComparison.Ordinal) ||
+                                   header.StartsWith("[~]", StringComparison.Ordinal);
+            if (!hasWarningBadge || header.Contains("Note: File runtime differs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            bool isNowCue = header.EndsWith(" NOW", StringComparison.Ordinal);
+            bool isStaticBanner = header.EndsWith(" coming up!", StringComparison.Ordinal);
+            if (!isNowCue && !isStaticBanner)
+            {
+                continue;
+            }
+
+            TimeSpan scareTime;
+            if (isNowCue)
+            {
+                scareTime = cue.Start;
+                // Deduplicate contiguous merged-SRT segments that split a single 1.5s NOW cue across dialogue
+                if (events.Count > 0 && Math.Abs((scareTime - events[^1].Timestamp).TotalSeconds) < 2.0)
+                {
+                    continue;
+                }
+            }
+            else
+            {
+                double cueDur = (cue.End - cue.Start).TotalSeconds;
+                scareTime = cueDur >= clampedLead + 0.8
+                    ? cue.End - TimeSpan.FromSeconds(1)
+                    : cue.Start + TimeSpan.FromSeconds(clampedLead);
+
+                if (scareTime < TimeSpan.FromSeconds(1))
+                {
+                    scareTime = cue.Start;
+                }
+
+                if (events.Count > 0 && Math.Abs((scareTime - events[^1].Timestamp).TotalSeconds) < clampedLead + 2.0)
+                {
+                    continue;
+                }
+            }
+
+            JumpscareSeverity severity = header.Contains("MAJOR ", StringComparison.OrdinalIgnoreCase)
+                ? JumpscareSeverity.Major
+                : JumpscareSeverity.Minor;
+
+            JumpscareSource source = fallbackSource != JumpscareSource.None
+                ? fallbackSource
+                : (header.StartsWith("[~]", StringComparison.Ordinal) ||
+                   header.Contains("AUDIO SPIKE", StringComparison.OrdinalIgnoreCase) ||
+                   header.Contains("Loud spike", StringComparison.OrdinalIgnoreCase)
+                    ? JumpscareSource.AudioAnalysis
+                    : JumpscareSource.WhenJumpScare);
+
+            string? description = null;
+            if (isStaticBanner && lines.Length > 1 && lines[1].StartsWith('(') && lines[1].EndsWith(')') && lines[1].Length > 2)
+            {
+                description = lines[1][1..^1].Trim();
+            }
+            else if (isNowCue && i > 0)
+            {
+                string[] prevLines = cues[i - 1].Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                if (prevLines.Length > 1 &&
+                    prevLines[0].Contains(" in 1...", StringComparison.Ordinal) &&
+                    prevLines[1].StartsWith('(') &&
+                    prevLines[1].EndsWith(')') &&
+                    prevLines[1].Length > 2)
+                {
+                    description = prevLines[1][1..^1].Trim();
+                }
+            }
+
+            events.Add(new JumpscareEvent
+            {
+                Id = JumpscareEvent.CreateScannedId(source, scareTime),
+                Timestamp = scareTime,
+                Source = source,
+                Severity = severity,
+                Description = description,
+                Enabled = true
+            });
+        }
+
+        events.Sort((a, b) => a.Timestamp.CompareTo(b.Timestamp));
+        return events;
+    }
+
+    public static List<string> ResolveCandidateGeneratedSrtPaths(
+        string mediaPath,
+        PluginConfiguration config,
+        ScanCacheEntry? cached)
+    {
+        var candidates = new List<string>(6);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddIfValid(string? path)
+        {
+            if (!string.IsNullOrWhiteSpace(path) && seen.Add(path))
+            {
+                candidates.Add(path);
+            }
+        }
+
+        string? mediaDir = Path.GetDirectoryName(mediaPath);
+        string baseFileName = Path.GetFileNameWithoutExtension(mediaPath);
+        string lang = SanitizeTag(config.SubtitleLanguage, "en").ToLowerInvariant();
+        string standaloneTag = SanitizeTag(config.StandaloneTrackTag, "Jumpscare-Warnings");
+        string mergedTag = SanitizeTag(config.MergedTrackTag, "Jumpscare-Merged");
+
+        // Prefer standalone warning SRT first, then merged SRT
+        AddIfValid(cached?.StandaloneSubtitlePath);
+        if (!string.IsNullOrWhiteSpace(mediaDir) && !string.IsNullOrWhiteSpace(baseFileName))
+        {
+            AddIfValid(Path.Combine(mediaDir, $"{baseFileName}.{lang}.{standaloneTag}.srt"));
+            if (!string.IsNullOrWhiteSpace(config.FallbackOutputDirectory))
+            {
+                AddIfValid(Path.Combine(config.FallbackOutputDirectory, $"{baseFileName}.{lang}.{standaloneTag}.srt"));
+            }
+        }
+
+        AddIfValid(cached?.MergedSubtitlePath);
+        if (!string.IsNullOrWhiteSpace(mediaDir) && !string.IsNullOrWhiteSpace(baseFileName))
+        {
+            AddIfValid(Path.Combine(mediaDir, $"{baseFileName}.{lang}.{mergedTag}.srt"));
+            if (!string.IsNullOrWhiteSpace(config.FallbackOutputDirectory))
+            {
+                AddIfValid(Path.Combine(config.FallbackOutputDirectory, $"{baseFileName}.{lang}.{mergedTag}.srt"));
+            }
+        }
+
+        return candidates;
+    }
+
     private static string? FindExistingExternalSrt(
         string mediaDir,
         string baseFileName,

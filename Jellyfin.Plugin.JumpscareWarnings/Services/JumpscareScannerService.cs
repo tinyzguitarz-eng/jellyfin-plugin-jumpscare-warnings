@@ -156,6 +156,19 @@ public sealed class JumpscareScannerService
 
             _cache.TryGetCachedEntry(item.Id, out ScanCacheEntry? previousEntry);
 
+            // Fast path: if this is a v1.0.0.0 entry with unchanged media file, import timestamps directly from its existing .srt
+            if (!force &&
+                previousEntry is not null &&
+                previousEntry.ScareCount > 0 &&
+                !previousEntry.HasStoredEvents &&
+                string.Equals(previousEntry.MediaPath, item.Path, StringComparison.Ordinal) &&
+                previousEntry.MediaLastWriteUtc == lastWriteUtc &&
+                await TryBackfillEntryFromSrtAsync(previousEntry, config, cancellationToken).ConfigureAwait(false))
+            {
+                await _cache.UpsertAsync(previousEntry, cancellationToken).ConfigureAwait(false);
+                return previousEntry;
+            }
+
             MediaLookupQuery query = BuildLookupQuery(item);
             JumpscareLookupResult? lookup = null;
 
@@ -415,6 +428,92 @@ public sealed class JumpscareScannerService
         };
     }
 
+    public async Task<int> BackfillLegacySrtEntriesAsync(CancellationToken cancellationToken)
+    {
+        await _cache.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        await _overrides.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+
+        List<ScanCacheEntry> pending = _cache.GetEntriesNeedingBackfill();
+        if (pending.Count == 0)
+        {
+            return 0;
+        }
+
+        PluginConfiguration config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        var updated = new List<ScanCacheEntry>(pending.Count);
+
+        foreach (ScanCacheEntry entry in pending)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (await TryBackfillEntryFromSrtAsync(entry, config, cancellationToken).ConfigureAwait(false))
+            {
+                updated.Add(entry);
+            }
+        }
+
+        if (updated.Count > 0)
+        {
+            await _cache.UpsertBatchAsync(updated, cancellationToken).ConfigureAwait(false);
+            _logger.LogInformation(
+                "Backfilled timestamps from existing .srt files for {Count} legacy cache entries.",
+                updated.Count);
+        }
+
+        return updated.Count;
+    }
+
+    private async Task<bool> TryBackfillEntryFromSrtAsync(
+        ScanCacheEntry entry,
+        PluginConfiguration config,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(entry.MediaPath))
+        {
+            return false;
+        }
+
+        List<string> candidatePaths = SrtSubtitleService.ResolveCandidateGeneratedSrtPaths(entry.MediaPath, config, entry);
+        foreach (string srtPath in candidatePaths)
+        {
+            if (!File.Exists(srtPath))
+            {
+                continue;
+            }
+
+            try
+            {
+                string content = await File.ReadAllTextAsync(srtPath, cancellationToken).ConfigureAwait(false);
+                List<JumpscareEvent> extracted = SrtSubtitleService.ExtractEventsFromGeneratedSrt(
+                    content,
+                    entry.Source,
+                    config.LeadTimeSeconds);
+
+                if (extracted.Count == 0)
+                {
+                    continue;
+                }
+
+                entry.ScannedEvents = extracted;
+                entry.HasStoredEvents = true;
+                if (entry.Source == JumpscareSource.None)
+                {
+                    entry.Source = extracted[0].Source;
+                }
+
+                List<JumpscareEvent> effective = JumpscareOverrideService.MergeEffectiveEvents(entry, _overrides.GetOverride(entry.ItemId));
+                entry.ScareCount = effective.Count;
+                entry.EnabledScareCount = effective.Count(e => e.Enabled);
+                return true;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogDebug(ex, "Could not backfill timestamps from '{Path}'.", srtPath);
+            }
+        }
+
+        return false;
+    }
+
     public async Task<ItemJumpscareDetailDto?> GetItemDetailAsync(Guid itemId, CancellationToken cancellationToken)
     {
         BaseItem? item = _libraryManager.GetItemById(itemId);
@@ -425,6 +524,36 @@ public sealed class JumpscareScannerService
 
         await _cache.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
         await _overrides.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+
+        PluginConfiguration config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        if (_cache.TryGetCachedEntry(item.Id, out ScanCacheEntry? cached) &&
+            cached is not null &&
+            cached.ScareCount > 0 &&
+            !cached.HasStoredEvents)
+        {
+            if (await TryBackfillEntryFromSrtAsync(cached, config, cancellationToken).ConfigureAwait(false))
+            {
+                await _cache.UpsertAsync(cached, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        else if (cached is null && !string.IsNullOrWhiteSpace(item.Path))
+        {
+            // Even if cache was cleared or never existed, check if a generated warning .srt is already on disk
+            var probeEntry = new ScanCacheEntry
+            {
+                ItemId = item.Id,
+                ItemName = FormatDisplayName(item),
+                MediaPath = item.Path,
+                MediaLastWriteUtc = File.Exists(item.Path) ? File.GetLastWriteTimeUtc(item.Path) : DateTime.UtcNow,
+                ScannedUtc = DateTime.UtcNow,
+                Source = JumpscareSource.None
+            };
+
+            if (await TryBackfillEntryFromSrtAsync(probeEntry, config, cancellationToken).ConfigureAwait(false))
+            {
+                await _cache.UpsertAsync(probeEntry, cancellationToken).ConfigureAwait(false);
+            }
+        }
 
         return BuildItemDetailDto(item);
     }

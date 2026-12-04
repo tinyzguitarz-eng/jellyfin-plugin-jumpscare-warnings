@@ -4,6 +4,14 @@ All notable changes to **Jellyfin Jumpscare Warnings** are documented in this fi
 
 ---
 
+## v1.1.1.0 — 2026-12-04
+
+### Instant `.srt` Timestamp Backfill & Dashboard Artwork
+* **Automatic Instant `.srt` Backfill:** Automatically imports jumpscare timestamps, Major/Minor severities, and descriptions directly from existing `*.Jumpscare-Warnings.srt` (or `*.Jumpscare-Merged.srt`) sidecar files on disk—both in the background right after Jellyfin starts and immediately when opening any item in the GUI—so titles scanned in `v1.0.0.0` populate in seconds without re-running FFmpeg or web lookups.
+* **Jellyfin Dashboard & Catalog Artwork:** Added custom 16:9 Retro Horror Cinema plugin artwork (`images/thumb.png` bundled in the release package with `meta.json` `imagePath` + `manifest.json` `imageUrl`).
+
+---
+
 ## v1.1.0.0 — 2026-12-04
 
 ### Interactive Library & Jumpscare Manager GUI

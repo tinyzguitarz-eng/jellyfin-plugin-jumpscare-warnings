@@ -376,4 +376,61 @@ public sealed class OverrideAndTimestampTests
         Assert.True(merged[2].Enabled);
         Assert.Equal("Cover your ears!", merged[2].CustomPrompt);
     }
+
+    [Fact]
+    public void ExtractEventsFromGeneratedSrt_RecoversExactTimestampsFromStandaloneAndMergedSrt()
+    {
+        var lookup = new JumpscareLookupResult
+        {
+            Source = JumpscareSource.AudioAnalysis,
+            ExpectedRuntimeMinutes = 100, // triggers runtime drift notice against 112m mediaDuration
+            Events =
+            [
+                new JumpscareEvent { Timestamp = TimeSpan.FromSeconds(120), Source = JumpscareSource.AudioAnalysis, Severity = JumpscareSeverity.Major, Enabled = true },
+                new JumpscareEvent { Timestamp = TimeSpan.FromSeconds(450), Source = JumpscareSource.AudioAnalysis, Severity = JumpscareSeverity.Minor, Enabled = true }
+            ]
+        };
+
+        var config = new PluginConfiguration
+        {
+            LeadTimeSeconds = 5,
+            UseLiveCountdown = true,
+            DistinguishEstimatedWarnings = true
+        };
+
+        List<SrtCue> warningCues = SrtSubtitleService.BuildWarningCues(lookup, config, TimeSpan.FromMinutes(112));
+        string standaloneSrt = SrtSubtitleService.FormatSrt(warningCues);
+
+        List<JumpscareEvent> fromStandalone = SrtSubtitleService.ExtractEventsFromGeneratedSrt(
+            standaloneSrt,
+            JumpscareSource.AudioAnalysis,
+            config.LeadTimeSeconds);
+
+        Assert.Equal(2, fromStandalone.Count);
+        Assert.Equal(TimeSpan.FromSeconds(120), fromStandalone[0].Timestamp);
+        Assert.Equal(JumpscareSeverity.Major, fromStandalone[0].Severity);
+        Assert.Equal(JumpscareSource.AudioAnalysis, fromStandalone[0].Source);
+        Assert.Equal(TimeSpan.FromSeconds(450), fromStandalone[1].Timestamp);
+        Assert.Equal(JumpscareSeverity.Minor, fromStandalone[1].Severity);
+
+        // Now merge with dialogue that splits the 1.5s NOW cue at 120s into two segments
+        var dialogue = new List<SrtCue>
+        {
+            new() { Start = TimeSpan.FromSeconds(118), End = TimeSpan.FromSeconds(120.7), Text = "Watch out!" },
+            new() { Start = TimeSpan.FromSeconds(120.7), End = TimeSpan.FromSeconds(123), Text = "Run!" }
+        };
+
+        string mergedSrt = SrtSubtitleService.FormatSrt(SrtSubtitleService.MergeCues(dialogue, warningCues));
+        List<JumpscareEvent> fromMerged = SrtSubtitleService.ExtractEventsFromGeneratedSrt(
+            mergedSrt,
+            JumpscareSource.None,
+            config.LeadTimeSeconds);
+
+        Assert.Equal(2, fromMerged.Count);
+        Assert.Equal(TimeSpan.FromSeconds(120), fromMerged[0].Timestamp);
+        Assert.Equal(JumpscareSeverity.Major, fromMerged[0].Severity);
+        Assert.Equal(JumpscareSource.AudioAnalysis, fromMerged[0].Source);
+        Assert.Equal(TimeSpan.FromSeconds(450), fromMerged[1].Timestamp);
+        Assert.Equal(JumpscareSeverity.Minor, fromMerged[1].Severity);
+    }
 }

@@ -86,6 +86,21 @@ public sealed class LibraryScanHostedService : IHostedService, IDisposable
     {
         try
         {
+            // Shortly after startup, backfill any v1.0.0.0 cache entries directly from existing .srt files
+            await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await _scanner.BackfillLegacySrtEntriesAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Startup legacy .srt backfill encountered an error.");
+            }
+
             await foreach ((Guid itemId, DateTime enqueuedUtc) in _queue.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
             {
                 TimeSpan wait = MetadataSettleDelay - (DateTime.UtcNow - enqueuedUtc);
