@@ -165,7 +165,8 @@ public sealed partial class SrtSubtitleService
             .Where(e => e.Enabled)
             .Where(e => !config.MajorScaresOnly ||
                         e.Severity == JumpscareSeverity.Major ||
-                        e.Source == JumpscareSource.ManualCustom)
+                        e.Source == JumpscareSource.ManualCustom ||
+                        e.IsExplicitlyEnabled)
             .OrderBy(e => e.Timestamp)
             .ToList();
 

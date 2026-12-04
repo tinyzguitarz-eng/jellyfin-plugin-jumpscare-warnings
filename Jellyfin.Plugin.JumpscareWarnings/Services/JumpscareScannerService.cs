@@ -194,10 +194,16 @@ public sealed class JumpscareScannerService
             }
 
             List<JumpscareEvent> rawScannedEvents = [];
+            bool deleteMinors = config.MajorScaresOnly && config.DeleteMinorScares;
             if (lookup is not null)
             {
                 foreach (JumpscareEvent ev in lookup.Events)
                 {
+                    if (deleteMinors && ev.Severity == JumpscareSeverity.Minor)
+                    {
+                        continue;
+                    }
+
                     JumpscareEvent stamped = ev.Clone();
                     stamped.Source = stamped.Source != JumpscareSource.None ? stamped.Source : lookup.Source;
                     stamped.Id = string.IsNullOrWhiteSpace(stamped.Id)
@@ -208,7 +214,9 @@ public sealed class JumpscareScannerService
                 }
             }
 
-            JumpscareSource primarySource = lookup?.Source ?? JumpscareSource.None;
+            JumpscareSource primarySource = rawScannedEvents.Count > 0
+                ? (lookup?.Source ?? JumpscareSource.None)
+                : JumpscareSource.None;
             ItemOverrideEntry? overrideEntry = _overrides.GetOverride(item.Id);
 
             var tempCache = new ScanCacheEntry
@@ -218,7 +226,11 @@ public sealed class JumpscareScannerService
                 HasStoredEvents = true
             };
 
-            List<JumpscareEvent> effectiveEvents = JumpscareOverrideService.MergeEffectiveEvents(tempCache, overrideEntry);
+            List<JumpscareEvent> effectiveEvents = JumpscareOverrideService.MergeEffectiveEvents(
+                tempCache,
+                overrideEntry,
+                config.MajorScaresOnly,
+                config.DeleteMinorScares);
             if (primarySource == JumpscareSource.None && effectiveEvents.Any(e => e.Source == JumpscareSource.ManualCustom))
             {
                 primarySource = JumpscareSource.ManualCustom;
@@ -469,14 +481,18 @@ public sealed class JumpscareScannerService
                 config.AudioIgnoreEdgeSeconds,
                 config.MaxAudioDetectionsPerHour);
 
-            List<JumpscareEvent> stamped = detected.Select(ev =>
-            {
-                JumpscareEvent copy = ev.Clone();
-                copy.Source = JumpscareSource.AudioAnalysis;
-                copy.Id = JumpscareEvent.CreateScannedId(JumpscareSource.AudioAnalysis, copy.Timestamp);
-                copy.Enabled = true;
-                return copy;
-            }).ToList();
+            bool deleteMinors = config.MajorScaresOnly && config.DeleteMinorScares;
+            List<JumpscareEvent> stamped = detected
+                .Where(ev => !deleteMinors || ev.Severity == JumpscareSeverity.Major)
+                .Select(ev =>
+                {
+                    JumpscareEvent copy = ev.Clone();
+                    copy.Source = JumpscareSource.AudioAnalysis;
+                    copy.Id = JumpscareEvent.CreateScannedId(JumpscareSource.AudioAnalysis, copy.Timestamp);
+                    copy.Enabled = true;
+                    return copy;
+                })
+                .ToList();
 
             entry.ScannedEvents = stamped;
             entry.HasStoredEvents = true;
@@ -488,6 +504,83 @@ public sealed class JumpscareScannerService
         }
 
         _logger.LogInformation("Re-applied FFmpeg audio tuning to {Count} cached audio profiles.", updatedCount);
+        return updatedCount;
+    }
+
+    public async Task<int> SyncMajorMinorSettingsAsync(CancellationToken cancellationToken)
+    {
+        await _cache.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        await _overrides.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+
+        PluginConfiguration config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        bool deleteMinors = config.MajorScaresOnly && config.DeleteMinorScares;
+        List<ScanCacheEntry> allEntries = _cache.GetAllEntries();
+        int updatedCount = 0;
+
+        foreach (ScanCacheEntry entry in allEntries)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (!entry.HasStoredEvents)
+            {
+                continue;
+            }
+
+            bool entryChanged = false;
+            if (deleteMinors)
+            {
+                List<string> minorIds = entry.ScannedEvents
+                    .Where(e => e.Severity == JumpscareSeverity.Minor)
+                    .Select(e => string.IsNullOrWhiteSpace(e.Id)
+                        ? JumpscareEvent.CreateScannedId(e.Source != JumpscareSource.None ? e.Source : entry.Source, e.Timestamp)
+                        : e.Id)
+                    .ToList();
+
+                if (minorIds.Count > 0)
+                {
+                    entry.ScannedEvents.RemoveAll(e => e.Severity == JumpscareSeverity.Minor);
+                    if (entry.ScannedEvents.Count == 0)
+                    {
+                        entry.Source = JumpscareSource.None;
+                    }
+
+                    await _overrides.RemoveDeletedScannedIdsAsync(entry.ItemId, minorIds, cancellationToken).ConfigureAwait(false);
+                    entryChanged = true;
+                }
+            }
+
+            ItemOverrideEntry? ov = _overrides.GetOverride(entry.ItemId);
+            List<JumpscareEvent> effective = JumpscareOverrideService.MergeEffectiveEvents(
+                entry,
+                ov,
+                config.MajorScaresOnly,
+                config.DeleteMinorScares);
+
+            int newEnabled = effective.Count(e => e.Enabled);
+            if (!entryChanged && effective.Count == entry.ScareCount && newEnabled == entry.EnabledScareCount)
+            {
+                continue;
+            }
+
+            entry.ScareCount = effective.Count;
+            entry.EnabledScareCount = newEnabled;
+            await _cache.UpsertAsync(entry, cancellationToken).ConfigureAwait(false);
+
+            BaseItem? item = _libraryManager.GetItemById(entry.ItemId);
+            if (item is not null && !string.IsNullOrWhiteSpace(item.Path) && File.Exists(item.Path))
+            {
+                await RegenerateItemSubtitlesAsync(item, cancellationToken).ConfigureAwait(false);
+            }
+
+            updatedCount++;
+        }
+
+        _logger.LogInformation(
+            "Synced Major/Minor settings (MajorOnly={MajorOnly}, DeleteMinors={DeleteMinors}) across {Count} items.",
+            config.MajorScaresOnly,
+            deleteMinors,
+            updatedCount);
+
         return updatedCount;
     }
 
@@ -551,6 +644,11 @@ public sealed class JumpscareScannerService
                     entry.Source,
                     config.LeadTimeSeconds);
 
+                if (config.MajorScaresOnly && config.DeleteMinorScares)
+                {
+                    extracted.RemoveAll(e => e.Severity == JumpscareSeverity.Minor);
+                }
+
                 if (extracted.Count == 0)
                 {
                     continue;
@@ -563,7 +661,11 @@ public sealed class JumpscareScannerService
                     entry.Source = extracted[0].Source;
                 }
 
-                List<JumpscareEvent> effective = JumpscareOverrideService.MergeEffectiveEvents(entry, _overrides.GetOverride(entry.ItemId));
+                List<JumpscareEvent> effective = JumpscareOverrideService.MergeEffectiveEvents(
+                    entry,
+                    _overrides.GetOverride(entry.ItemId),
+                    config.MajorScaresOnly,
+                    config.DeleteMinorScares);
                 entry.ScareCount = effective.Count;
                 entry.EnabledScareCount = effective.Count(e => e.Enabled);
                 return true;
@@ -637,8 +739,9 @@ public sealed class JumpscareScannerService
 
         _cache.TryGetCachedEntry(itemId, out ScanCacheEntry? cached);
         List<JumpscareEvent> scannedEvents = cached?.ScannedEvents ?? [];
+        PluginConfiguration config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
 
-        await _overrides.ApplyEditsAsync(itemId, request.Events ?? [], scannedEvents, cancellationToken).ConfigureAwait(false);
+        await _overrides.ApplyEditsAsync(itemId, request.Events ?? [], scannedEvents, config.MajorScaresOnly, cancellationToken).ConfigureAwait(false);
         await RegenerateItemSubtitlesAsync(item, cancellationToken).ConfigureAwait(false);
 
         return BuildItemDetailDto(item);
@@ -725,7 +828,11 @@ public sealed class JumpscareScannerService
         _cache.TryGetCachedEntry(item.Id, out ScanCacheEntry? cached);
         ItemOverrideEntry? overrideEntry = _overrides.GetOverride(item.Id);
 
-        List<JumpscareEvent> effectiveEvents = JumpscareOverrideService.MergeEffectiveEvents(cached, overrideEntry);
+        List<JumpscareEvent> effectiveEvents = JumpscareOverrideService.MergeEffectiveEvents(
+            cached,
+            overrideEntry,
+            config.MajorScaresOnly,
+            config.DeleteMinorScares);
         JumpscareSource primarySource = cached?.Source ?? JumpscareSource.None;
         if (primarySource == JumpscareSource.None && effectiveEvents.Any(e => e.Source == JumpscareSource.ManualCustom))
         {
@@ -794,7 +901,12 @@ public sealed class JumpscareScannerService
             return (true, true, cached!.Source, cached.ScareCount + customCount, cached.ScareCount + customEnabled, hasCustom);
         }
 
-        List<JumpscareEvent> effective = JumpscareOverrideService.MergeEffectiveEvents(cached, ov);
+        PluginConfiguration config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        List<JumpscareEvent> effective = JumpscareOverrideService.MergeEffectiveEvents(
+            cached,
+            ov,
+            config.MajorScaresOnly,
+            config.DeleteMinorScares);
         JumpscareSource primarySource = cached?.Source ?? JumpscareSource.None;
         if (primarySource == JumpscareSource.None && effective.Any(e => e.Source == JumpscareSource.ManualCustom))
         {
@@ -816,7 +928,12 @@ public sealed class JumpscareScannerService
         ItemOverrideEntry? ov = _overrides.GetOverride(item.Id);
         bool needsBackfill = isScanned && cached!.ScareCount > 0 && !cached.HasStoredEvents;
 
-        List<JumpscareEvent> effective = JumpscareOverrideService.MergeEffectiveEvents(cached, ov);
+        PluginConfiguration config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        List<JumpscareEvent> effective = JumpscareOverrideService.MergeEffectiveEvents(
+            cached,
+            ov,
+            config.MajorScaresOnly,
+            config.DeleteMinorScares);
         JumpscareSource primarySource = cached?.Source ?? JumpscareSource.None;
         if (primarySource == JumpscareSource.None && effective.Any(e => e.Source == JumpscareSource.ManualCustom))
         {

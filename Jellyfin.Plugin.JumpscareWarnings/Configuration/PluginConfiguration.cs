@@ -102,9 +102,14 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool UseLiveCountdown { get; set; } = true;
 
     /// <summary>
-    /// Only emit warnings for Major jumpscares (skips Minor ones).
+    /// Only emit warnings for Major jumpscares by default (keeps minor startles disabled in the Manager GUI).
     /// </summary>
     public bool MajorScaresOnly { get; set; }
+
+    /// <summary>
+    /// When MajorScaresOnly is enabled, completely ignores minor scares during scans and deletes existing scanned minor scares.
+    /// </summary>
+    public bool DeleteMinorScares { get; set; }
 
     /// <summary>
     /// Include community spoiler description in warning text (off by default to keep warnings spoiler-free).

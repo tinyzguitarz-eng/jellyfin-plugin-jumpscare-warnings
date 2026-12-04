@@ -510,11 +510,19 @@
                                 <span>Show Live 1-Second Countdown ("in 5... 4... 3...")</span>
                             </label>
                         </div>
-                        <div class="checkboxContainer">
+                        <div class="checkboxContainer checkboxContainer-withDescription">
                             <label class="emby-checkbox-label">
                                 <input id="chkMajorScaresOnly" type="checkbox" is="emby-checkbox" />
-                                <span>Major Jumpscares Only (skip minor startles)</span>
+                                <span>Major Jumpscares Only (disable minor startles by default)</span>
                             </label>
+                            <div class="fieldDescription">Keeps minor scares listed in the Manager GUI but unchecks/disables them by default so subtitles and GUI checkboxes match.</div>
+                        </div>
+                        <div id="deleteMinorScaresContainer" class="checkboxContainer checkboxContainer-withDescription jsw-hidden" style="margin-left: 2em; margin-top: 0.25em;">
+                            <label class="emby-checkbox-label">
+                                <input id="chkDeleteMinorScares" type="checkbox" is="emby-checkbox" />
+                                <span>Ignore and delete minor scares completely</span>
+                            </label>
+                            <div class="fieldDescription">Ignores minor scares during future scans and permanently deletes existing scanned minor scares from your library.</div>
                         </div>
                         <div class="checkboxContainer">
                             <label class="emby-checkbox-label">
@@ -631,6 +639,11 @@
                     page.querySelector('#tabSettings').classList.toggle('jsw-hidden', tab !== 'settings');
                     if (tab === 'settings') {
                         loadStats();
+                    } else if (tab === 'manager') {
+                        loadCatalog(true);
+                        if (state.selectedItemId && !state.dirty) {
+                            selectItem(state.selectedItemId);
+                        }
                     }
                 });
             });
@@ -1181,6 +1194,18 @@
                 });
             }
 
+            function syncDeleteMinorVisibility() {
+                var majorOnly = page.querySelector('#chkMajorScaresOnly').checked;
+                var container = page.querySelector('#deleteMinorScaresContainer');
+                var deleteChk = page.querySelector('#chkDeleteMinorScares');
+                container.classList.toggle('jsw-hidden', !majorOnly);
+                if (!majorOnly) {
+                    deleteChk.checked = false;
+                }
+            }
+
+            page.querySelector('#chkMajorScaresOnly').addEventListener('change', syncDeleteMinorVisibility);
+
             page.addEventListener('pageshow', function () {
                 Dashboard.showLoadingMsg();
                 ApiClient.getPluginConfiguration(PLUGIN_ID).then(function (config) {
@@ -1203,6 +1228,8 @@
                     page.querySelector('#txtLeadTimeSeconds').value = config.LeadTimeSeconds || 5;
                     page.querySelector('#chkUseLiveCountdown').checked = config.UseLiveCountdown;
                     page.querySelector('#chkMajorScaresOnly').checked = config.MajorScaresOnly;
+                    page.querySelector('#chkDeleteMinorScares').checked = !!(config.MajorScaresOnly && config.DeleteMinorScares);
+                    syncDeleteMinorVisibility();
                     page.querySelector('#chkIncludeDescription').checked = config.IncludeDescriptionInWarning;
                     page.querySelector('#chkDistinguishEstimated').checked = config.DistinguishEstimatedWarnings;
 
@@ -1249,6 +1276,7 @@
                     config.LeadTimeSeconds = parseInt(page.querySelector('#txtLeadTimeSeconds').value, 10) || 5;
                     config.UseLiveCountdown = page.querySelector('#chkUseLiveCountdown').checked;
                     config.MajorScaresOnly = page.querySelector('#chkMajorScaresOnly').checked;
+                    config.DeleteMinorScares = config.MajorScaresOnly && page.querySelector('#chkDeleteMinorScares').checked;
                     config.IncludeDescriptionInWarning = page.querySelector('#chkIncludeDescription').checked;
                     config.DistinguishEstimatedWarnings = page.querySelector('#chkDistinguishEstimated').checked;
 
@@ -1259,7 +1287,16 @@
                     config.FallbackOutputDirectory = page.querySelector('#txtFallbackOutputDirectory').value.trim();
 
                     ApiClient.updatePluginConfiguration(PLUGIN_ID, config).then(function (result) {
-                        Dashboard.processPluginConfigurationUpdateResult(result);
+                        return ajaxJson('POST', 'JumpscareWarnings/SyncMajorMinorMode').catch(function () {
+                            return null;
+                        }).then(function () {
+                            loadStats();
+                            loadCatalog(true);
+                            if (state.selectedItemId && !state.dirty) {
+                                selectItem(state.selectedItemId);
+                            }
+                            Dashboard.processPluginConfigurationUpdateResult(result);
+                        });
                     });
                 });
                 return false;

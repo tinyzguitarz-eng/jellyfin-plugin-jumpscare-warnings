@@ -53,6 +53,9 @@ public sealed class JumpscareEvent
 
     public bool Enabled { get; set; } = true;
 
+    [JsonIgnore]
+    public bool IsExplicitlyEnabled { get; set; }
+
     public string? Description { get; set; }
 
     public string? CustomPrompt { get; set; }
@@ -73,6 +76,7 @@ public sealed class JumpscareEvent
             Source = Source,
             Severity = Severity,
             Enabled = Enabled,
+            IsExplicitlyEnabled = IsExplicitlyEnabled,
             Description = Description,
             CustomPrompt = CustomPrompt,
             Confidence = Confidence
@@ -173,6 +177,8 @@ public sealed class ItemOverrideEntry
     public Guid ItemId { get; set; }
 
     public HashSet<string> DisabledEventIds { get; set; } = [];
+
+    public HashSet<string> ExplicitlyEnabledEventIds { get; set; } = [];
 
     public Dictionary<string, string> EventPromptOverrides { get; set; } = [];
 

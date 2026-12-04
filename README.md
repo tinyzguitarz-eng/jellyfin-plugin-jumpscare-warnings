@@ -52,8 +52,8 @@ For Jellyfin (and Moonfin) to automatically discover the generated `.srt` sideca
 
 ## Manual Drop-In Install (Alternative)
 
-1. Download `jellyfin-jumpscare-warnings_1.2.0.0.zip` from [Releases](https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases).
-2. Extract `Jellyfin.Plugin.JumpscareWarnings.dll`, `thumb.png`, and `meta.json` into `<jellyfin-config>/plugins/JumpscareWarnings_1.2.0.0/`.
+1. Download `jellyfin-jumpscare-warnings_1.2.1.0.zip` from [Releases](https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases).
+2. Extract `Jellyfin.Plugin.JumpscareWarnings.dll`, `thumb.png`, and `meta.json` into `<jellyfin-config>/plugins/JumpscareWarnings_1.2.1.0/`.
 3. Set ownership (`chown -R 568:568 ...` on TrueNAS) and restart Jellyfin.
 
 ---
@@ -61,6 +61,10 @@ For Jellyfin (and Moonfin) to automatically discover the generated `.srt` sideca
 ## Patch Notes
 
 Full history is maintained in [PATCH_NOTES.md](PATCH_NOTES.md).
+
+### v1.2.1.0 (2026-12-04)
+* **Major-Only GUI Checkbox Sync:** Checking **Major Jumpscares Only** now keeps minor scares listed in the Manager GUI but unchecks/disables them by default so the GUI matches your `.srt` subtitles (you can still manually re-enable individual minor scares).
+* **Ignore & Delete Minor Scares Option:** Added a conditional sub-checkbox under **Major Jumpscares Only** that ignores minor scares on future scans and permanently deletes existing scanned minor scares when you save settings.
 
 ### v1.2.0.0 (2026-12-04)
 * **Overhauled 16 kHz Multi-Band Audio Detector:** Dramatically reduced false positives on dialogue spikes, normal scene transitions, and action sequences using sub-bass (`<220 Hz`) + high-frequency stinger (`>2.5 kHz`) spectral gating, `preP90` quiet-suspense verification, `p99` peak gating, and an action-scene volatility suppressor.

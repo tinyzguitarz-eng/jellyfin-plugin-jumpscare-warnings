@@ -142,6 +142,14 @@ public sealed class JumpscareController : ControllerBase
         return Ok(detail);
     }
 
+    [HttpPost("SyncMajorMinorMode")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult> SyncMajorMinorMode(CancellationToken cancellationToken)
+    {
+        int updatedCount = await _scanner.SyncMajorMinorSettingsAsync(cancellationToken).ConfigureAwait(false);
+        return Ok(new { UpdatedCount = updatedCount });
+    }
+
     [HttpPost("ReapplyAudioTuning")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<ActionResult> ReapplyAudioTuning(CancellationToken cancellationToken)

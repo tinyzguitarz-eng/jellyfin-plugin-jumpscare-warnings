@@ -479,4 +479,70 @@ public sealed class OverrideAndTimestampTests
         Assert.Equal(TimeSpan.FromSeconds(450), fromMerged[1].Timestamp);
         Assert.Equal(JumpscareSeverity.Minor, fromMerged[1].Severity);
     }
+
+    [Fact]
+    public void MergeEffectiveEvents_MajorOnlyDisablesMinorsAndDeleteMinorsRemovesThem()
+    {
+        string minorId1 = JumpscareEvent.CreateScannedId(JumpscareSource.AudioAnalysis, TimeSpan.FromSeconds(100));
+        string minorId2 = JumpscareEvent.CreateScannedId(JumpscareSource.AudioAnalysis, TimeSpan.FromSeconds(200));
+        string majorId = JumpscareEvent.CreateScannedId(JumpscareSource.AudioAnalysis, TimeSpan.FromSeconds(300));
+
+        var cacheEntry = new ScanCacheEntry
+        {
+            Source = JumpscareSource.AudioAnalysis,
+            HasStoredEvents = true,
+            ScannedEvents =
+            [
+                new JumpscareEvent { Id = minorId1, Timestamp = TimeSpan.FromSeconds(100), Source = JumpscareSource.AudioAnalysis, Severity = JumpscareSeverity.Minor },
+                new JumpscareEvent { Id = minorId2, Timestamp = TimeSpan.FromSeconds(200), Source = JumpscareSource.AudioAnalysis, Severity = JumpscareSeverity.Minor },
+                new JumpscareEvent { Id = majorId, Timestamp = TimeSpan.FromSeconds(300), Source = JumpscareSource.AudioAnalysis, Severity = JumpscareSeverity.Major }
+            ]
+        };
+
+        var overrideEntry = new ItemOverrideEntry
+        {
+            ExplicitlyEnabledEventIds = [minorId2],
+            CustomEvents =
+            [
+                new JumpscareEvent { Id = "custom:1", Timestamp = TimeSpan.FromSeconds(400), Source = JumpscareSource.ManualCustom, Severity = JumpscareSeverity.Minor, Enabled = true }
+            ]
+        };
+
+        // 1. MajorScaresOnly=true, DeleteMinorScares=false -> keeps minors, disables them unless explicitly enabled
+        List<JumpscareEvent> majorOnlyKept = JumpscareOverrideService.MergeEffectiveEvents(
+            cacheEntry,
+            overrideEntry,
+            majorScaresOnly: true,
+            deleteMinorScares: false);
+
+        Assert.Equal(4, majorOnlyKept.Count);
+        Assert.False(majorOnlyKept[0].Enabled); // minorId1 disabled by default
+        Assert.True(majorOnlyKept[1].Enabled);  // minorId2 explicitly enabled
+        Assert.True(majorOnlyKept[1].IsExplicitlyEnabled);
+        Assert.True(majorOnlyKept[2].Enabled);  // majorId enabled
+        Assert.True(majorOnlyKept[3].Enabled);  // ManualCustom preserved
+
+        // Verify explicitly enabled minor + major + custom appear in generated SRT cues, while disabled minorId1 is excluded
+        var srtConfig = new PluginConfiguration { MajorScaresOnly = true, LeadTimeSeconds = 3, UseLiveCountdown = true };
+        List<SrtCue> cues = SrtSubtitleService.BuildWarningCues(
+            new JumpscareLookupResult { Source = JumpscareSource.AudioAnalysis, Events = majorOnlyKept },
+            srtConfig,
+            TimeSpan.FromMinutes(30));
+
+        Assert.DoesNotContain(cues, c => c.Start >= TimeSpan.FromSeconds(95) && c.Start <= TimeSpan.FromSeconds(102));
+        Assert.Contains(cues, c => c.Start == TimeSpan.FromSeconds(200));
+        Assert.Contains(cues, c => c.Start == TimeSpan.FromSeconds(300));
+        Assert.Contains(cues, c => c.Start == TimeSpan.FromSeconds(400));
+
+        // 2. MajorScaresOnly=true, DeleteMinorScares=true -> omits scanned minor scares completely
+        List<JumpscareEvent> minorsDeleted = JumpscareOverrideService.MergeEffectiveEvents(
+            cacheEntry,
+            overrideEntry,
+            majorScaresOnly: true,
+            deleteMinorScares: true);
+
+        Assert.Equal(2, minorsDeleted.Count);
+        Assert.Equal(majorId, minorsDeleted[0].Id);
+        Assert.Equal("custom:1", minorsDeleted[1].Id);
+    }
 }

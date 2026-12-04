@@ -88,6 +88,7 @@ public sealed class JumpscareOverrideService
         }
 
         return entry.DisabledEventIds.Count > 0 ||
+               entry.ExplicitlyEnabledEventIds.Count > 0 ||
                entry.EventPromptOverrides.Count > 0 ||
                entry.CustomEvents.Count > 0;
     }
@@ -96,13 +97,17 @@ public sealed class JumpscareOverrideService
         Guid itemId,
         IReadOnlyList<EventEditItem> edits,
         IReadOnlyList<JumpscareEvent> currentScannedEvents,
+        bool majorScaresOnly,
         CancellationToken cancellationToken)
     {
         await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
 
         ItemOverrideEntry entry = _overrides.GetOrAdd(itemId, id => new ItemOverrideEntry { ItemId = id });
         var customById = entry.CustomEvents.ToDictionary(e => e.Id, StringComparer.Ordinal);
-        var scannedIds = currentScannedEvents.Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
+        var scannedById = currentScannedEvents
+            .Where(e => !string.IsNullOrWhiteSpace(e.Id))
+            .GroupBy(e => e.Id, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
         foreach (EventEditItem edit in edits)
         {
@@ -118,15 +123,35 @@ public sealed class JumpscareOverrideService
                 customEv.Enabled = edit.Enabled;
                 customEv.CustomPrompt = trimmedPrompt;
             }
-            else if (scannedIds.Contains(edit.Id) || edit.Id.StartsWith("scan:", StringComparison.Ordinal))
+            else if (scannedById.TryGetValue(edit.Id, out JumpscareEvent? scannedEv) ||
+                     edit.Id.StartsWith("scan:", StringComparison.Ordinal))
             {
-                if (edit.Enabled)
+                bool defaultDisabled = majorScaresOnly && scannedEv is not null && scannedEv.Severity == JumpscareSeverity.Minor;
+                if (defaultDisabled)
                 {
-                    entry.DisabledEventIds.Remove(edit.Id);
+                    if (edit.Enabled)
+                    {
+                        entry.ExplicitlyEnabledEventIds.Add(edit.Id);
+                        entry.DisabledEventIds.Remove(edit.Id);
+                    }
+                    else
+                    {
+                        entry.ExplicitlyEnabledEventIds.Remove(edit.Id);
+                        entry.DisabledEventIds.Remove(edit.Id);
+                    }
                 }
                 else
                 {
-                    entry.DisabledEventIds.Add(edit.Id);
+                    if (edit.Enabled)
+                    {
+                        entry.DisabledEventIds.Remove(edit.Id);
+                        entry.ExplicitlyEnabledEventIds.Remove(edit.Id);
+                    }
+                    else
+                    {
+                        entry.DisabledEventIds.Add(edit.Id);
+                        entry.ExplicitlyEnabledEventIds.Remove(edit.Id);
+                    }
                 }
 
                 if (trimmedPrompt is not null)
@@ -143,6 +168,48 @@ public sealed class JumpscareOverrideService
         entry.UpdatedUtc = DateTime.UtcNow;
 
         if (entry.DisabledEventIds.Count == 0 &&
+            entry.ExplicitlyEnabledEventIds.Count == 0 &&
+            entry.EventPromptOverrides.Count == 0 &&
+            entry.CustomEvents.Count == 0)
+        {
+            _overrides.TryRemove(itemId, out _);
+        }
+
+        await PersistAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task RemoveDeletedScannedIdsAsync(
+        Guid itemId,
+        IReadOnlyCollection<string> deletedIds,
+        CancellationToken cancellationToken)
+    {
+        if (deletedIds.Count == 0)
+        {
+            return;
+        }
+
+        await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        if (!_overrides.TryGetValue(itemId, out ItemOverrideEntry? entry))
+        {
+            return;
+        }
+
+        bool changed = false;
+        foreach (string id in deletedIds)
+        {
+            changed |= entry.DisabledEventIds.Remove(id);
+            changed |= entry.ExplicitlyEnabledEventIds.Remove(id);
+            changed |= entry.EventPromptOverrides.Remove(id);
+        }
+
+        if (!changed)
+        {
+            return;
+        }
+
+        entry.UpdatedUtc = DateTime.UtcNow;
+        if (entry.DisabledEventIds.Count == 0 &&
+            entry.ExplicitlyEnabledEventIds.Count == 0 &&
             entry.EventPromptOverrides.Count == 0 &&
             entry.CustomEvents.Count == 0)
         {
@@ -204,7 +271,9 @@ public sealed class JumpscareOverrideService
     /// </summary>
     public static List<JumpscareEvent> MergeEffectiveEvents(
         ScanCacheEntry? cacheEntry,
-        ItemOverrideEntry? overrideEntry)
+        ItemOverrideEntry? overrideEntry,
+        bool majorScaresOnly = false,
+        bool deleteMinorScares = false)
     {
         var merged = new List<JumpscareEvent>();
 
@@ -212,6 +281,11 @@ public sealed class JumpscareOverrideService
         {
             foreach (JumpscareEvent raw in cacheEntry.ScannedEvents)
             {
+                if (majorScaresOnly && deleteMinorScares && raw.Severity == JumpscareSeverity.Minor)
+                {
+                    continue;
+                }
+
                 JumpscareEvent ev = raw.Clone();
                 if (ev.Source == JumpscareSource.None)
                 {
@@ -223,7 +297,24 @@ public sealed class JumpscareOverrideService
                     ev.Id = JumpscareEvent.CreateScannedId(ev.Source, ev.Timestamp);
                 }
 
-                ev.Enabled = !(overrideEntry?.DisabledEventIds.Contains(ev.Id) ?? false);
+                if (majorScaresOnly && ev.Severity == JumpscareSeverity.Minor)
+                {
+                    if (overrideEntry?.ExplicitlyEnabledEventIds.Contains(ev.Id) == true)
+                    {
+                        ev.Enabled = true;
+                        ev.IsExplicitlyEnabled = true;
+                    }
+                    else
+                    {
+                        ev.Enabled = false;
+                        ev.IsExplicitlyEnabled = false;
+                    }
+                }
+                else
+                {
+                    ev.Enabled = !(overrideEntry?.DisabledEventIds.Contains(ev.Id) ?? false);
+                    ev.IsExplicitlyEnabled = false;
+                }
 
                 if (overrideEntry?.EventPromptOverrides.TryGetValue(ev.Id, out string? promptOverride) == true &&
                     !string.IsNullOrWhiteSpace(promptOverride))

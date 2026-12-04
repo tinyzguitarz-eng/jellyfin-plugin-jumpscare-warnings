@@ -4,6 +4,14 @@ All notable changes to **Jellyfin Jumpscare Warnings** are documented in this fi
 
 ---
 
+## v1.2.1.0 — 2026-12-04
+
+### Major-Only Manager GUI Sync & Conditional "Ignore and Delete Minor Scares" Option
+* **Manager GUI Checkbox Sync for Major-Only Mode:** Checking **Major Jumpscares Only** now keeps minor scares visible in the **Library & Jumpscare Manager** GUI with their `On` checkboxes disabled (`unchecked`) by default so the Manager GUI and badge counts (`enabled/total`) match the generated `.srt` subtitles—while still allowing you to manually check individual minor scares if desired.
+* **Conditional "Ignore and delete minor scares completely" Option:** Checking **Major Jumpscares Only** now reveals a second indented checkbox underneath it. When enabled, minor scares are completely ignored during future scans/backfills/re-tunings and existing scanned minor scares are permanently deleted from cached items and `.srt` files as soon as you save settings.
+
+---
+
 ## v1.2.0.0 — 2026-12-04
 
 ### Overhauled 16 kHz Multi-Band Audio Detector (Dialogue & Action False-Positive Rejection)
