@@ -9,13 +9,22 @@
     "owner": "tinyzguitarz-eng",
     "versions": [
       {
+        "version": "1.2.0.0",
+        "targetAbi": "12.0.0.0",
+        "framework": "net10.0",
+        "sourceUrl": "https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases/download/v1.2.0.0/jellyfin-jumpscare-warnings_1.2.0.0.zip",
+        "checksum": "e1bdca824556dd5ec616d2fb26707064",
+        "changelog": "Overhauled 16 kHz multi-band audio detector with dialogue, scene-cut, and action-sequence false-positive rejection, tighter Low/Balanced/High presets, plus cached audio profiles and one-click Save & Re-apply Tuning button.",
+        "timestamp": "2026-12-04T14:39:24Z"
+      },
+      {
         "version": "1.1.1.0",
         "targetAbi": "12.0.0.0",
         "framework": "net10.0",
         "sourceUrl": "https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases/download/v1.1.1.0/jellyfin-jumpscare-warnings_1.1.1.0.zip",
         "checksum": "fc6abf5f8374f8713d2361ddbf18e3aa",
         "changelog": "Added automatic instant .srt timestamp backfill (imports existing v1.0.0.0 warning .srt timestamps without re-running FFmpeg) and added Retro Horror Cinema 16:9 plugin artwork for the Jellyfin Dashboard and Catalog.",
-        "timestamp": "2026-12-04T14:05:21Z"
+        "timestamp": "2026-12-04T14:05:24Z"
       },
       {
         "version": "1.1.0.0",
