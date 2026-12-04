@@ -21,6 +21,7 @@ public sealed class JumpscareScannerService
     private readonly IProviderManager _providerManager;
     private readonly IFileSystem _fileSystem;
     private readonly JumpscareCacheService _cache;
+    private readonly JumpscareOverrideService _overrides;
     private readonly CustomJsonProvider _customJsonProvider;
     private readonly WhenJumpScareProvider _whenJumpScareProvider;
     private readonly WheresTheJumpProvider _wheresTheJumpProvider;
@@ -34,6 +35,7 @@ public sealed class JumpscareScannerService
         IProviderManager providerManager,
         IFileSystem fileSystem,
         JumpscareCacheService cache,
+        JumpscareOverrideService overrides,
         CustomJsonProvider customJsonProvider,
         WhenJumpScareProvider whenJumpScareProvider,
         WheresTheJumpProvider wheresTheJumpProvider,
@@ -45,6 +47,7 @@ public sealed class JumpscareScannerService
         _providerManager = providerManager;
         _fileSystem = fileSystem;
         _cache = cache;
+        _overrides = overrides;
         _customJsonProvider = customJsonProvider;
         _whenJumpScareProvider = whenJumpScareProvider;
         _wheresTheJumpProvider = wheresTheJumpProvider;
@@ -57,6 +60,7 @@ public sealed class JumpscareScannerService
     {
         PluginConfiguration config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
         await _cache.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        await _overrides.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
 
         bool force = config.ForceRescan;
         List<BaseItem> items = GetEligibleItems(config);
@@ -99,7 +103,11 @@ public sealed class JumpscareScannerService
         _logger.LogInformation("Jumpscare Warnings scan finished ({Processed} items evaluated).", processed);
     }
 
-    public async Task<ScanCacheEntry?> ScanItemByIdAsync(Guid itemId, bool force, CancellationToken cancellationToken)
+    public async Task<ScanCacheEntry?> ScanItemByIdAsync(
+        Guid itemId,
+        bool force,
+        CancellationToken cancellationToken,
+        bool bypassEligibility = false)
     {
         BaseItem? item = _libraryManager.GetItemById(itemId);
         if (item is null)
@@ -109,8 +117,9 @@ public sealed class JumpscareScannerService
 
         PluginConfiguration config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
         await _cache.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        await _overrides.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
 
-        if (!IsItemEligible(item, config))
+        if (!bypassEligibility && !IsItemEligible(item, config))
         {
             return null;
         }
@@ -136,11 +145,16 @@ public sealed class JumpscareScannerService
 
         try
         {
+            await _cache.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+            await _overrides.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+
             DateTime lastWriteUtc = File.GetLastWriteTimeUtc(item.Path);
             if (!force && _cache.TryGetFreshEntry(item.Id, item.Path, lastWriteUtc, out ScanCacheEntry? cached))
             {
                 return cached;
             }
+
+            _cache.TryGetCachedEntry(item.Id, out ScanCacheEntry? previousEntry);
 
             MediaLookupQuery query = BuildLookupQuery(item);
             JumpscareLookupResult? lookup = null;
@@ -166,18 +180,64 @@ public sealed class JumpscareScannerService
                 lookup = await _audioDetector.DetectAsync(item.Path, config, cancellationToken).ConfigureAwait(false);
             }
 
-            SubtitleGenerationOutcome? outcome = null;
-            if (lookup is not null && lookup.Events.Count > 0)
+            List<JumpscareEvent> rawScannedEvents = [];
+            if (lookup is not null)
             {
-                outcome = await _subtitleService.GenerateSubtitlesAsync(item, lookup, config, cancellationToken).ConfigureAwait(false);
+                foreach (JumpscareEvent ev in lookup.Events)
+                {
+                    JumpscareEvent stamped = ev.Clone();
+                    stamped.Source = stamped.Source != JumpscareSource.None ? stamped.Source : lookup.Source;
+                    stamped.Id = string.IsNullOrWhiteSpace(stamped.Id)
+                        ? JumpscareEvent.CreateScannedId(stamped.Source, stamped.Timestamp)
+                        : stamped.Id;
+                    stamped.Enabled = true;
+                    rawScannedEvents.Add(stamped);
+                }
+            }
 
-                // Tell Jellyfin to re-index external subtitle streams so Moonfin sees the new tracks immediately
-                if (!string.IsNullOrWhiteSpace(outcome.StandalonePath) || !string.IsNullOrWhiteSpace(outcome.MergedPath))
+            JumpscareSource primarySource = lookup?.Source ?? JumpscareSource.None;
+            ItemOverrideEntry? overrideEntry = _overrides.GetOverride(item.Id);
+
+            var tempCache = new ScanCacheEntry
+            {
+                Source = primarySource,
+                ScannedEvents = rawScannedEvents,
+                HasStoredEvents = true
+            };
+
+            List<JumpscareEvent> effectiveEvents = JumpscareOverrideService.MergeEffectiveEvents(tempCache, overrideEntry);
+            if (primarySource == JumpscareSource.None && effectiveEvents.Any(e => e.Source == JumpscareSource.ManualCustom))
+            {
+                primarySource = JumpscareSource.ManualCustom;
+            }
+
+            bool hadPreviousSubtitles = previousEntry is not null &&
+                (!string.IsNullOrWhiteSpace(previousEntry.StandaloneSubtitlePath) ||
+                 !string.IsNullOrWhiteSpace(previousEntry.MergedSubtitlePath));
+
+            SubtitleGenerationOutcome? outcome = null;
+            if (effectiveEvents.Count > 0 || hadPreviousSubtitles)
+            {
+                var effectiveLookup = new JumpscareLookupResult
+                {
+                    Source = primarySource,
+                    Events = effectiveEvents,
+                    ExpectedRuntimeMinutes = lookup?.ExpectedRuntimeMinutes,
+                    SourceUrl = lookup?.SourceUrl
+                };
+
+                outcome = await _subtitleService.GenerateSubtitlesAsync(item, effectiveLookup, config, cancellationToken).ConfigureAwait(false);
+
+                // Tell Jellyfin to re-index external subtitle streams so Moonfin sees additions or removals immediately
+                if (!string.IsNullOrWhiteSpace(outcome.StandalonePath) ||
+                    !string.IsNullOrWhiteSpace(outcome.MergedPath) ||
+                    outcome.DeletedExistingFiles)
                 {
                     QueueSubtitleRefresh(item);
                 }
             }
 
+            int enabledCount = effectiveEvents.Count(e => e.Enabled);
             var entry = new ScanCacheEntry
             {
                 ItemId = item.Id,
@@ -185,11 +245,16 @@ public sealed class JumpscareScannerService
                 MediaPath = item.Path,
                 MediaLastWriteUtc = lastWriteUtc,
                 ScannedUtc = DateTime.UtcNow,
-                Source = lookup?.Source ?? JumpscareSource.None,
-                ScareCount = lookup?.Events.Count ?? 0,
+                Source = primarySource,
+                ScareCount = effectiveEvents.Count,
+                EnabledScareCount = enabledCount,
+                HasStoredEvents = true,
+                ScannedEvents = rawScannedEvents,
+                ExpectedRuntimeMinutes = lookup?.ExpectedRuntimeMinutes,
+                SourceUrl = lookup?.SourceUrl,
                 StandaloneSubtitlePath = outcome?.StandalonePath,
                 MergedSubtitlePath = outcome?.MergedPath,
-                StatusMessage = outcome?.Note ?? (lookup is null || lookup.Events.Count == 0 ? "No jumpscares detected." : "OK")
+                StatusMessage = outcome?.Note ?? (effectiveEvents.Count == 0 ? "No jumpscares detected." : "OK")
             };
 
             await _cache.UpsertAsync(entry, cancellationToken).ConfigureAwait(false);
@@ -199,6 +264,410 @@ public sealed class JumpscareScannerService
         {
             _inFlightItems.TryRemove(item.Id, out _);
         }
+    }
+
+    /// <summary>
+    /// Returns all non-virtual Movies and TV Shows (grouped into Seasons -> Episodes) with
+    /// in-memory scan/override summaries for the Dashboard GUI. Never performs disk I/O per item.
+    /// </summary>
+    public async Task<CatalogResponseDto> GetCatalogAsync(CancellationToken cancellationToken)
+    {
+        await _cache.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        await _overrides.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+
+        var query = new InternalItemsQuery
+        {
+            IncludeItemTypes = [BaseItemKind.Movie, BaseItemKind.Episode],
+            Recursive = true,
+            IsVirtualItem = false
+        };
+
+        IReadOnlyList<BaseItem> allItems = _libraryManager.GetItemList(query);
+
+        var movies = new List<CatalogMovieDto>();
+        var episodesBySeries = new Dictionary<string, (string Name, int? Year, List<Episode> Episodes)>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (BaseItem item in allItems)
+        {
+            if (string.IsNullOrWhiteSpace(item.Path))
+            {
+                continue;
+            }
+
+            if (item is Movie movie)
+            {
+                (bool isScanned, bool needsBackfill, JumpscareSource primarySource, int totalScares, int enabledScares, bool hasCustom) =
+                    SummarizeItemState(movie.Id);
+
+                movies.Add(new CatalogMovieDto
+                {
+                    ItemId = movie.Id,
+                    Name = movie.Name,
+                    Year = movie.ProductionYear,
+                    IsScanned = isScanned,
+                    NeedsEventBackfill = needsBackfill,
+                    PrimarySource = primarySource.ToString(),
+                    PrimarySourceDisplay = primarySource.ToDisplayName(),
+                    TotalScares = totalScares,
+                    EnabledScares = enabledScares,
+                    HasCustomizations = hasCustom
+                });
+            }
+            else if (item is Episode ep)
+            {
+                string seriesName = !string.IsNullOrWhiteSpace(ep.Series?.Name)
+                    ? ep.Series!.Name
+                    : (!string.IsNullOrWhiteSpace(ep.SeriesName) ? ep.SeriesName : "Unknown Series");
+
+                string seriesKey = ep.Series is not null && ep.Series.Id != Guid.Empty
+                    ? ep.Series.Id.ToString("N")
+                    : $"name:{TitleNormalizer.Normalize(seriesName)}";
+
+                if (!episodesBySeries.TryGetValue(seriesKey, out var bucket))
+                {
+                    bucket = (seriesName, ep.Series?.ProductionYear ?? ep.ProductionYear, []);
+                    episodesBySeries[seriesKey] = bucket;
+                }
+
+                bucket.Episodes.Add(ep);
+            }
+        }
+
+        movies.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+
+        var seriesList = new List<CatalogSeriesDto>(episodesBySeries.Count);
+        foreach (KeyValuePair<string, (string Name, int? Year, List<Episode> Episodes)> kvp in episodesBySeries)
+        {
+            var seasonGroups = kvp.Value.Episodes
+                .GroupBy(e => e.ParentIndexNumber ?? 1)
+                .OrderBy(g => g.Key == 0 ? int.MaxValue : g.Key);
+
+            var seasons = new List<CatalogSeasonDto>();
+            int seriesScanned = 0;
+            int seriesTotalScares = 0;
+            int seriesEnabledScares = 0;
+            bool seriesHasCustom = false;
+
+            foreach (IGrouping<int, Episode> seasonGroup in seasonGroups)
+            {
+                int seasonNum = seasonGroup.Key;
+                var episodeDtos = new List<CatalogEpisodeDto>();
+
+                foreach (Episode ep in seasonGroup
+                    .OrderBy(e => e.IndexNumber ?? int.MaxValue)
+                    .ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase))
+                {
+                    (bool isScanned, bool needsBackfill, JumpscareSource primarySource, int totalScares, int enabledScares, bool hasCustom) =
+                        SummarizeItemState(ep.Id);
+
+                    if (isScanned) seriesScanned++;
+                    seriesTotalScares += totalScares;
+                    seriesEnabledScares += enabledScares;
+                    seriesHasCustom |= hasCustom;
+
+                    episodeDtos.Add(new CatalogEpisodeDto
+                    {
+                        ItemId = ep.Id,
+                        Name = ep.Name,
+                        SeasonNumber = ep.ParentIndexNumber,
+                        EpisodeNumber = ep.IndexNumber,
+                        IsScanned = isScanned,
+                        NeedsEventBackfill = needsBackfill,
+                        PrimarySource = primarySource.ToString(),
+                        PrimarySourceDisplay = primarySource.ToDisplayName(),
+                        TotalScares = totalScares,
+                        EnabledScares = enabledScares,
+                        HasCustomizations = hasCustom
+                    });
+                }
+
+                seasons.Add(new CatalogSeasonDto
+                {
+                    SeasonNumber = seasonNum,
+                    Name = seasonNum == 0 ? "Specials" : $"Season {seasonNum}",
+                    EpisodeCount = episodeDtos.Count,
+                    TotalScares = episodeDtos.Sum(e => e.TotalScares),
+                    EnabledScares = episodeDtos.Sum(e => e.EnabledScares),
+                    Episodes = episodeDtos
+                });
+            }
+
+            seriesList.Add(new CatalogSeriesDto
+            {
+                SeriesKey = kvp.Key,
+                Name = kvp.Value.Name,
+                Year = kvp.Value.Year,
+                EpisodeCount = kvp.Value.Episodes.Count,
+                ScannedEpisodeCount = seriesScanned,
+                TotalScares = seriesTotalScares,
+                EnabledScares = seriesEnabledScares,
+                HasCustomizations = seriesHasCustom,
+                Seasons = seasons
+            });
+        }
+
+        seriesList.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+
+        return new CatalogResponseDto
+        {
+            Movies = movies,
+            Series = seriesList
+        };
+    }
+
+    public async Task<ItemJumpscareDetailDto?> GetItemDetailAsync(Guid itemId, CancellationToken cancellationToken)
+    {
+        BaseItem? item = _libraryManager.GetItemById(itemId);
+        if (item is null || (item is not Movie && item is not Episode))
+        {
+            return null;
+        }
+
+        await _cache.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        await _overrides.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+
+        return BuildItemDetailDto(item);
+    }
+
+    public async Task<ItemJumpscareDetailDto?> SaveItemEditsAsync(
+        Guid itemId,
+        SaveItemEditsRequest request,
+        CancellationToken cancellationToken)
+    {
+        BaseItem? item = _libraryManager.GetItemById(itemId);
+        if (item is null || (item is not Movie && item is not Episode))
+        {
+            return null;
+        }
+
+        await _cache.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        await _overrides.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+
+        _cache.TryGetCachedEntry(itemId, out ScanCacheEntry? cached);
+        List<JumpscareEvent> scannedEvents = cached?.ScannedEvents ?? [];
+
+        await _overrides.ApplyEditsAsync(itemId, request.Events ?? [], scannedEvents, cancellationToken).ConfigureAwait(false);
+        await RegenerateItemSubtitlesAsync(item, cancellationToken).ConfigureAwait(false);
+
+        return BuildItemDetailDto(item);
+    }
+
+    public async Task<ItemJumpscareDetailDto?> AddCustomJumpscareAsync(
+        Guid itemId,
+        AddCustomJumpscareRequest request,
+        CancellationToken cancellationToken)
+    {
+        BaseItem? item = _libraryManager.GetItemById(itemId);
+        if (item is null || (item is not Movie && item is not Episode))
+        {
+            return null;
+        }
+
+        if (!TitleNormalizer.TryParseTimestamp(request.Timestamp, out TimeSpan ts))
+        {
+            throw new ArgumentException("Invalid timestamp format. Use HH:MM:SS, MM:SS, or seconds (e.g. 00:42:15 or 14:30).");
+        }
+
+        if (ts < TimeSpan.FromSeconds(1))
+        {
+            throw new ArgumentException("Timestamp must be at least 00:00:01.");
+        }
+
+        if (item.RunTimeTicks.HasValue && ts > TimeSpan.FromTicks(item.RunTimeTicks.Value) + TimeSpan.FromSeconds(5))
+        {
+            throw new ArgumentException("Timestamp exceeds the media item's runtime.");
+        }
+
+        JumpscareSeverity severity = string.Equals(request.Severity, "Minor", StringComparison.OrdinalIgnoreCase)
+            ? JumpscareSeverity.Minor
+            : JumpscareSeverity.Major;
+
+        string? prompt = string.IsNullOrWhiteSpace(request.CustomPrompt) ? null : request.CustomPrompt.Trim();
+
+        var customEvent = new JumpscareEvent
+        {
+            Id = $"custom:{Guid.NewGuid():N}",
+            Timestamp = ts,
+            Source = JumpscareSource.ManualCustom,
+            Severity = severity,
+            CustomPrompt = prompt,
+            Enabled = true
+        };
+
+        await _cache.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        await _overrides.AddCustomEventAsync(itemId, customEvent, cancellationToken).ConfigureAwait(false);
+        await RegenerateItemSubtitlesAsync(item, cancellationToken).ConfigureAwait(false);
+
+        return BuildItemDetailDto(item);
+    }
+
+    public async Task<ItemJumpscareDetailDto?> DeleteCustomJumpscareAsync(
+        Guid itemId,
+        string eventId,
+        CancellationToken cancellationToken)
+    {
+        BaseItem? item = _libraryManager.GetItemById(itemId);
+        if (item is null || (item is not Movie && item is not Episode))
+        {
+            return null;
+        }
+
+        await _cache.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        bool removed = await _overrides.RemoveCustomEventAsync(itemId, eventId, cancellationToken).ConfigureAwait(false);
+        if (removed)
+        {
+            await RegenerateItemSubtitlesAsync(item, cancellationToken).ConfigureAwait(false);
+        }
+
+        return BuildItemDetailDto(item);
+    }
+
+    private async Task RegenerateItemSubtitlesAsync(BaseItem item, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(item.Path) || !File.Exists(item.Path))
+        {
+            return;
+        }
+
+        PluginConfiguration config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        _cache.TryGetCachedEntry(item.Id, out ScanCacheEntry? cached);
+        ItemOverrideEntry? overrideEntry = _overrides.GetOverride(item.Id);
+
+        List<JumpscareEvent> effectiveEvents = JumpscareOverrideService.MergeEffectiveEvents(cached, overrideEntry);
+        JumpscareSource primarySource = cached?.Source ?? JumpscareSource.None;
+        if (primarySource == JumpscareSource.None && effectiveEvents.Any(e => e.Source == JumpscareSource.ManualCustom))
+        {
+            primarySource = JumpscareSource.ManualCustom;
+        }
+
+        var lookup = new JumpscareLookupResult
+        {
+            Source = primarySource,
+            Events = effectiveEvents,
+            ExpectedRuntimeMinutes = cached?.ExpectedRuntimeMinutes,
+            SourceUrl = cached?.SourceUrl
+        };
+
+        SubtitleGenerationOutcome outcome = await _subtitleService
+            .GenerateSubtitlesAsync(item, lookup, config, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!string.IsNullOrWhiteSpace(outcome.StandalonePath) ||
+            !string.IsNullOrWhiteSpace(outcome.MergedPath) ||
+            outcome.DeletedExistingFiles)
+        {
+            QueueSubtitleRefresh(item);
+        }
+
+        DateTime lastWriteUtc = File.GetLastWriteTimeUtc(item.Path);
+        var updatedEntry = new ScanCacheEntry
+        {
+            ItemId = item.Id,
+            ItemName = FormatDisplayName(item),
+            MediaPath = item.Path,
+            MediaLastWriteUtc = lastWriteUtc,
+            ScannedUtc = cached?.ScannedUtc ?? DateTime.UtcNow,
+            Source = primarySource,
+            ScareCount = effectiveEvents.Count,
+            EnabledScareCount = effectiveEvents.Count(e => e.Enabled),
+            HasStoredEvents = cached?.HasStoredEvents ?? true,
+            ScannedEvents = cached?.ScannedEvents ?? [],
+            ExpectedRuntimeMinutes = cached?.ExpectedRuntimeMinutes,
+            SourceUrl = cached?.SourceUrl,
+            StandaloneSubtitlePath = outcome.StandalonePath,
+            MergedSubtitlePath = outcome.MergedPath,
+            StatusMessage = outcome.Note ?? (effectiveEvents.Count == 0 ? "No jumpscares detected." : "OK")
+        };
+
+        await _cache.UpsertAsync(updatedEntry, cancellationToken).ConfigureAwait(false);
+    }
+
+    private (bool IsScanned, bool NeedsBackfill, JumpscareSource PrimarySource, int TotalScares, int EnabledScares, bool HasCustomizations)
+        SummarizeItemState(Guid itemId)
+    {
+        bool isScanned = _cache.TryGetCachedEntry(itemId, out ScanCacheEntry? cached) && cached is not null;
+        ItemOverrideEntry? ov = _overrides.GetOverride(itemId);
+        bool hasCustom = _overrides.HasCustomizations(itemId);
+
+        if (!isScanned && ov is null)
+        {
+            return (false, false, JumpscareSource.None, 0, 0, false);
+        }
+
+        bool needsBackfill = isScanned && cached!.ScareCount > 0 && !cached.HasStoredEvents;
+        if (needsBackfill)
+        {
+            int customCount = ov?.CustomEvents.Count ?? 0;
+            int customEnabled = ov?.CustomEvents.Count(e => e.Enabled) ?? 0;
+            return (true, true, cached!.Source, cached.ScareCount + customCount, cached.ScareCount + customEnabled, hasCustom);
+        }
+
+        List<JumpscareEvent> effective = JumpscareOverrideService.MergeEffectiveEvents(cached, ov);
+        JumpscareSource primarySource = cached?.Source ?? JumpscareSource.None;
+        if (primarySource == JumpscareSource.None && effective.Any(e => e.Source == JumpscareSource.ManualCustom))
+        {
+            primarySource = JumpscareSource.ManualCustom;
+        }
+
+        return (
+            isScanned,
+            false,
+            primarySource,
+            effective.Count,
+            effective.Count(e => e.Enabled),
+            hasCustom);
+    }
+
+    private ItemJumpscareDetailDto BuildItemDetailDto(BaseItem item)
+    {
+        bool isScanned = _cache.TryGetCachedEntry(item.Id, out ScanCacheEntry? cached) && cached is not null;
+        ItemOverrideEntry? ov = _overrides.GetOverride(item.Id);
+        bool needsBackfill = isScanned && cached!.ScareCount > 0 && !cached.HasStoredEvents;
+
+        List<JumpscareEvent> effective = JumpscareOverrideService.MergeEffectiveEvents(cached, ov);
+        JumpscareSource primarySource = cached?.Source ?? JumpscareSource.None;
+        if (primarySource == JumpscareSource.None && effective.Any(e => e.Source == JumpscareSource.ManualCustom))
+        {
+            primarySource = JumpscareSource.ManualCustom;
+        }
+
+        Episode? ep = item as Episode;
+
+        return new ItemJumpscareDetailDto
+        {
+            ItemId = item.Id,
+            DisplayName = FormatDisplayName(item),
+            IsEpisode = ep is not null,
+            SeriesName = ep?.Series?.Name ?? ep?.SeriesName,
+            SeasonNumber = ep?.ParentIndexNumber,
+            EpisodeNumber = ep?.IndexNumber,
+            Year = item.ProductionYear ?? ep?.Series?.ProductionYear,
+            RuntimeMinutes = item.RunTimeTicks.HasValue
+                ? Math.Round(TimeSpan.FromTicks(item.RunTimeTicks.Value).TotalMinutes, 1)
+                : null,
+            IsScanned = isScanned,
+            NeedsEventBackfill = needsBackfill,
+            ScannedUtc = cached?.ScannedUtc,
+            PrimarySource = primarySource.ToString(),
+            PrimarySourceDisplay = primarySource.ToDisplayName(),
+            StandaloneSubtitlePath = cached?.StandaloneSubtitlePath,
+            MergedSubtitlePath = cached?.MergedSubtitlePath,
+            StatusMessage = cached?.StatusMessage,
+            Events = effective.Select(e => new JumpscareEventDto
+            {
+                Id = e.Id,
+                TimestampSeconds = Math.Round(e.Timestamp.TotalSeconds, 2),
+                FormattedTime = TitleNormalizer.FormatTimestamp(e.Timestamp),
+                Source = e.Source.ToString(),
+                SourceDisplay = e.Source.ToDisplayName(),
+                Severity = e.Severity.ToString(),
+                Description = e.Description,
+                CustomPrompt = e.CustomPrompt,
+                Confidence = e.Confidence.HasValue ? Math.Round(e.Confidence.Value * 100.0, 0) : null,
+                Enabled = e.Enabled,
+                IsCustom = e.Source == JumpscareSource.ManualCustom
+            }).ToList()
+        };
     }
 
     public List<BaseItem> GetEligibleItems(PluginConfiguration config)

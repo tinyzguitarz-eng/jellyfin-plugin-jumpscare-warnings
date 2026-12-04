@@ -37,6 +37,111 @@ public sealed class JumpscareController : ControllerBase
         return Ok(stats);
     }
 
+    [HttpGet("Catalog")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult<CatalogResponseDto>> GetCatalog(CancellationToken cancellationToken)
+    {
+        CatalogResponseDto catalog = await _scanner.GetCatalogAsync(cancellationToken).ConfigureAwait(false);
+        return Ok(catalog);
+    }
+
+    [HttpGet("Item/{itemId:guid}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ItemJumpscareDetailDto>> GetItemDetail(
+        [FromRoute] Guid itemId,
+        CancellationToken cancellationToken)
+    {
+        ItemJumpscareDetailDto? detail = await _scanner.GetItemDetailAsync(itemId, cancellationToken).ConfigureAwait(false);
+        if (detail is null)
+        {
+            return NotFound("Movie or episode not found.");
+        }
+
+        return Ok(detail);
+    }
+
+    [HttpPost("Item/{itemId:guid}/Scan")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ItemJumpscareDetailDto>> ScanItemDetail(
+        [FromRoute] Guid itemId,
+        CancellationToken cancellationToken)
+    {
+        ScanCacheEntry? scanned = await _scanner.ScanItemByIdAsync(
+            itemId,
+            force: true,
+            cancellationToken,
+            bypassEligibility: true).ConfigureAwait(false);
+
+        if (scanned is null)
+        {
+            return NotFound("Movie or episode not found on disk.");
+        }
+
+        ItemJumpscareDetailDto? detail = await _scanner.GetItemDetailAsync(itemId, cancellationToken).ConfigureAwait(false);
+        return detail is null ? NotFound() : Ok(detail);
+    }
+
+    [HttpPut("Item/{itemId:guid}/Events")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ItemJumpscareDetailDto>> SaveItemEvents(
+        [FromRoute] Guid itemId,
+        [FromBody] SaveItemEditsRequest request,
+        CancellationToken cancellationToken)
+    {
+        ItemJumpscareDetailDto? detail = await _scanner.SaveItemEditsAsync(itemId, request, cancellationToken).ConfigureAwait(false);
+        if (detail is null)
+        {
+            return NotFound("Movie or episode not found.");
+        }
+
+        return Ok(detail);
+    }
+
+    [HttpPost("Item/{itemId:guid}/Custom")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ItemJumpscareDetailDto>> AddCustomJumpscare(
+        [FromRoute] Guid itemId,
+        [FromBody] AddCustomJumpscareRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            ItemJumpscareDetailDto? detail = await _scanner.AddCustomJumpscareAsync(itemId, request, cancellationToken).ConfigureAwait(false);
+            if (detail is null)
+            {
+                return NotFound("Movie or episode not found.");
+            }
+
+            return Ok(detail);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpDelete("Item/{itemId:guid}/Custom/{eventId}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ItemJumpscareDetailDto>> DeleteCustomJumpscare(
+        [FromRoute] Guid itemId,
+        [FromRoute] string eventId,
+        CancellationToken cancellationToken)
+    {
+        ItemJumpscareDetailDto? detail = await _scanner.DeleteCustomJumpscareAsync(itemId, eventId, cancellationToken).ConfigureAwait(false);
+        if (detail is null)
+        {
+            return NotFound("Movie or episode not found.");
+        }
+
+        return Ok(detail);
+    }
+
     [HttpPost("ClearCache")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> ClearCache(CancellationToken cancellationToken)

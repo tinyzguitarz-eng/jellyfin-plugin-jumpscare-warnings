@@ -1,6 +1,7 @@
 using Jellyfin.Plugin.JumpscareWarnings.Configuration;
 using Jellyfin.Plugin.JumpscareWarnings.Models;
 using Jellyfin.Plugin.JumpscareWarnings.Providers;
+using Jellyfin.Plugin.JumpscareWarnings.Services;
 using Jellyfin.Plugin.JumpscareWarnings.Subtitles;
 using Xunit;
 
@@ -260,5 +261,119 @@ public sealed class SrtSubtitleServiceTests
         List<SrtCue> reparsed = SrtSubtitleService.ParseSrt(srtText);
         Assert.Equal(4, reparsed.Count);
         Assert.Equal(merged[1].Text, reparsed[1].Text);
+    }
+
+    [Fact]
+    public void BuildWarningCues_RespectsDisabledEventsAndCustomPrompts()
+    {
+        var lookup = new JumpscareLookupResult
+        {
+            Source = JumpscareSource.WhenJumpScare,
+            Events =
+            [
+                new JumpscareEvent
+                {
+                    Id = "scan:WhenJumpScare:100",
+                    Timestamp = TimeSpan.FromSeconds(100),
+                    Source = JumpscareSource.WhenJumpScare,
+                    Severity = JumpscareSeverity.Major,
+                    Enabled = false,
+                    Description = "Should be skipped"
+                },
+                new JumpscareEvent
+                {
+                    Id = "custom:1",
+                    Timestamp = TimeSpan.FromSeconds(200),
+                    Source = JumpscareSource.ManualCustom,
+                    Severity = JumpscareSeverity.Minor,
+                    Enabled = true,
+                    CustomPrompt = "Spider drops from ceiling!"
+                }
+            ]
+        };
+
+        var config = new PluginConfiguration
+        {
+            LeadTimeSeconds = 3,
+            UseLiveCountdown = true,
+            MajorScaresOnly = true,
+            IncludeDescriptionInWarning = false
+        };
+
+        List<SrtCue> cues = SrtSubtitleService.BuildWarningCues(lookup, config, TimeSpan.FromMinutes(90));
+
+        // Disabled event at 100s must be omitted; ManualCustom Minor event at 200s must be included with its CustomPrompt
+        Assert.DoesNotContain(cues, c => c.Start < TimeSpan.FromSeconds(150));
+        Assert.Contains(cues, c => c.Text.Contains("in 3...") && c.Text.Contains("Spider drops from ceiling!"));
+        Assert.Contains(cues, c => c.Text.Contains("NOW") && c.Text.Contains("Spider drops from ceiling!"));
+    }
+}
+
+public sealed class OverrideAndTimestampTests
+{
+    [Fact]
+    public void TitleNormalizer_ParsesAndFormatsTimestamps()
+    {
+        Assert.True(TitleNormalizer.TryParseTimestamp("01:02:03", out TimeSpan ts1));
+        Assert.Equal(new TimeSpan(1, 2, 3), ts1);
+        Assert.Equal("01:02:03", TitleNormalizer.FormatTimestamp(ts1));
+
+        Assert.True(TitleNormalizer.TryParseTimestamp("14:30", out TimeSpan ts2));
+        Assert.Equal(new TimeSpan(0, 14, 30), ts2);
+
+        Assert.True(TitleNormalizer.TryParseTimestamp("95", out TimeSpan ts3));
+        Assert.Equal(TimeSpan.FromSeconds(95), ts3);
+        Assert.Equal("00:01:35", TitleNormalizer.FormatTimestamp(ts3));
+    }
+
+    [Fact]
+    public void MergeEffectiveEvents_AppliesDisablesPromptOverridesAndCustomScaresInOrder()
+    {
+        string id1 = JumpscareEvent.CreateScannedId(JumpscareSource.AudioAnalysis, TimeSpan.FromSeconds(60));
+        string id2 = JumpscareEvent.CreateScannedId(JumpscareSource.AudioAnalysis, TimeSpan.FromSeconds(300));
+
+        var cacheEntry = new ScanCacheEntry
+        {
+            Source = JumpscareSource.AudioAnalysis,
+            HasStoredEvents = true,
+            ScannedEvents =
+            [
+                new JumpscareEvent { Id = id1, Timestamp = TimeSpan.FromSeconds(60), Source = JumpscareSource.AudioAnalysis, Severity = JumpscareSeverity.Minor },
+                new JumpscareEvent { Id = id2, Timestamp = TimeSpan.FromSeconds(300), Source = JumpscareSource.AudioAnalysis, Severity = JumpscareSeverity.Major }
+            ]
+        };
+
+        var overrideEntry = new ItemOverrideEntry
+        {
+            DisabledEventIds = [id1],
+            EventPromptOverrides = new Dictionary<string, string> { [id2] = "Cover your ears!" },
+            CustomEvents =
+            [
+                new JumpscareEvent
+                {
+                    Id = "custom:abc",
+                    Timestamp = TimeSpan.FromSeconds(180),
+                    Source = JumpscareSource.ManualCustom,
+                    Severity = JumpscareSeverity.Major,
+                    CustomPrompt = "Face in the window",
+                    Enabled = true
+                }
+            ]
+        };
+
+        List<JumpscareEvent> merged = JumpscareOverrideService.MergeEffectiveEvents(cacheEntry, overrideEntry);
+
+        Assert.Equal(3, merged.Count);
+        Assert.Equal(id1, merged[0].Id);
+        Assert.False(merged[0].Enabled);
+
+        Assert.Equal("custom:abc", merged[1].Id);
+        Assert.Equal(JumpscareSource.ManualCustom, merged[1].Source);
+        Assert.Equal("Face in the window", merged[1].CustomPrompt);
+        Assert.True(merged[1].Enabled);
+
+        Assert.Equal(id2, merged[2].Id);
+        Assert.True(merged[2].Enabled);
+        Assert.Equal("Cover your ears!", merged[2].CustomPrompt);
     }
 }

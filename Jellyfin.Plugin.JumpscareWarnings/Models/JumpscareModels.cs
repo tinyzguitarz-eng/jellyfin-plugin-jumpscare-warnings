@@ -14,7 +14,22 @@ public enum JumpscareSource
     CustomJson = 1,
     WhenJumpScare = 2,
     WheresTheJump = 3,
-    AudioAnalysis = 4
+    AudioAnalysis = 4,
+    ManualCustom = 5
+}
+
+public static class JumpscareSourceExtensions
+{
+    public static string ToDisplayName(this JumpscareSource source) => source switch
+    {
+        JumpscareSource.None => "None",
+        JumpscareSource.CustomJson => "custom-jumpscares.json",
+        JumpscareSource.WhenJumpScare => "WhenJumpScare.com (TMDB)",
+        JumpscareSource.WheresTheJump => "Where's The Jump?",
+        JumpscareSource.AudioAnalysis => "FFmpeg Audio Analysis",
+        JumpscareSource.ManualCustom => "Manual (Custom)",
+        _ => source.ToString()
+    };
 }
 
 public enum AudioSensitivity
@@ -26,13 +41,43 @@ public enum AudioSensitivity
 
 public sealed class JumpscareEvent
 {
+    public string Id { get; set; } = string.Empty;
+
     public TimeSpan Timestamp { get; set; }
 
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public JumpscareSource Source { get; set; } = JumpscareSource.None;
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
     public JumpscareSeverity Severity { get; set; } = JumpscareSeverity.Minor;
+
+    public bool Enabled { get; set; } = true;
 
     public string? Description { get; set; }
 
+    public string? CustomPrompt { get; set; }
+
     public double? Confidence { get; set; }
+
+    public static string CreateScannedId(JumpscareSource source, TimeSpan timestamp)
+    {
+        return $"scan:{source}:{(long)Math.Round(timestamp.TotalSeconds)}";
+    }
+
+    public JumpscareEvent Clone()
+    {
+        return new JumpscareEvent
+        {
+            Id = Id,
+            Timestamp = Timestamp,
+            Source = Source,
+            Severity = Severity,
+            Enabled = Enabled,
+            Description = Description,
+            CustomPrompt = CustomPrompt,
+            Confidence = Confidence
+        };
+    }
 }
 
 public sealed class JumpscareLookupResult
@@ -72,6 +117,16 @@ public sealed class ScanCacheEntry
 
     public int ScareCount { get; set; }
 
+    public int EnabledScareCount { get; set; }
+
+    public bool HasStoredEvents { get; set; }
+
+    public List<JumpscareEvent> ScannedEvents { get; set; } = [];
+
+    public int? ExpectedRuntimeMinutes { get; set; }
+
+    public string? SourceUrl { get; set; }
+
     public string? StandaloneSubtitlePath { get; set; }
 
     public string? MergedSubtitlePath { get; set; }
@@ -107,4 +162,17 @@ public sealed class AudioWindowStats
     public double RmsDbfs { get; set; }
 
     public double PeakDbfs { get; set; }
+}
+
+public sealed class ItemOverrideEntry
+{
+    public Guid ItemId { get; set; }
+
+    public HashSet<string> DisabledEventIds { get; set; } = [];
+
+    public Dictionary<string, string> EventPromptOverrides { get; set; } = [];
+
+    public List<JumpscareEvent> CustomEvents { get; set; } = [];
+
+    public DateTime UpdatedUtc { get; set; }
 }

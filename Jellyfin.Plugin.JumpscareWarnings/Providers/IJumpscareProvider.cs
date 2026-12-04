@@ -58,7 +58,8 @@ public static partial class TitleNormalizer
         if (parts.Length == 3 &&
             int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int h) &&
             int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int m) &&
-            double.TryParse(parts[2].Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double s))
+            double.TryParse(parts[2].Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double s) &&
+            h >= 0 && m >= 0 && m < 60 && s >= 0 && s < 60)
         {
             result = TimeSpan.FromHours(h) + TimeSpan.FromMinutes(m) + TimeSpan.FromSeconds(s);
             return result >= TimeSpan.Zero;
@@ -66,13 +67,35 @@ public static partial class TitleNormalizer
 
         if (parts.Length == 2 &&
             int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int m2) &&
-            double.TryParse(parts[1].Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double s2))
+            double.TryParse(parts[1].Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double s2) &&
+            m2 >= 0 && s2 >= 0 && s2 < 60)
         {
             result = TimeSpan.FromMinutes(m2) + TimeSpan.FromSeconds(s2);
             return result >= TimeSpan.Zero;
         }
 
+        if (parts.Length == 1 &&
+            double.TryParse(trimmed.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double totalSeconds) &&
+            !double.IsNaN(totalSeconds) && !double.IsInfinity(totalSeconds) && totalSeconds >= 0)
+        {
+            result = TimeSpan.FromSeconds(totalSeconds);
+            return true;
+        }
+
         return false;
+    }
+
+    public static string FormatTimestamp(TimeSpan ts)
+    {
+        if (ts < TimeSpan.Zero)
+        {
+            ts = TimeSpan.Zero;
+        }
+
+        int totalHours = (int)ts.TotalHours;
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{totalHours:00}:{ts.Minutes:00}:{ts.Seconds:00}");
     }
 
     [GeneratedRegex(@"\s+")]

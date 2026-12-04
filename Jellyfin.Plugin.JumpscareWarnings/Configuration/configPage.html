@@ -6,371 +6,1289 @@
 </head>
 <body>
 <div id="JumpscareWarningsConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
+    <style>
+        #JumpscareWarningsConfigPage .jsw-tabs {
+            display: flex;
+            gap: 0.5em;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+            margin-bottom: 1.25em;
+            flex-wrap: wrap;
+        }
+        #JumpscareWarningsConfigPage .jsw-tab-btn {
+            background: transparent;
+            border: none;
+            border-bottom: 3px solid transparent;
+            color: rgba(255, 255, 255, 0.72);
+            padding: 0.7em 1.15em;
+            font-size: 1em;
+            font-weight: 600;
+            cursor: pointer;
+            transition: color 0.15s ease, border-color 0.15s ease;
+        }
+        #JumpscareWarningsConfigPage .jsw-tab-btn:hover {
+            color: #fff;
+        }
+        #JumpscareWarningsConfigPage .jsw-tab-btn.active {
+            color: #00a4dc;
+            border-bottom-color: #00a4dc;
+        }
+        #JumpscareWarningsConfigPage .jsw-hidden {
+            display: none !important;
+        }
+        #JumpscareWarningsConfigPage .jsw-toolbar {
+            display: flex;
+            gap: 0.75em;
+            flex-wrap: wrap;
+            align-items: center;
+            margin-bottom: 1em;
+            padding: 0.85em;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.05);
+        }
+        #JumpscareWarningsConfigPage .jsw-toolbar input[type="text"],
+        #JumpscareWarningsConfigPage .jsw-toolbar select {
+            background: rgba(0, 0, 0, 0.35);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: #fff;
+            border-radius: 4px;
+            padding: 0.55em 0.75em;
+            font-size: 0.95em;
+        }
+        #JumpscareWarningsConfigPage .jsw-toolbar .jsw-search {
+            flex: 1 1 240px;
+            min-width: 180px;
+        }
+        #JumpscareWarningsConfigPage .jsw-split {
+            display: grid;
+            grid-template-columns: minmax(300px, 40%) 1fr;
+            gap: 1.1em;
+            align-items: start;
+        }
+        @media (max-width: 920px) {
+            #JumpscareWarningsConfigPage .jsw-split {
+                grid-template-columns: 1fr;
+            }
+        }
+        #JumpscareWarningsConfigPage .jsw-pane {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 6px;
+            overflow: hidden;
+        }
+        #JumpscareWarningsConfigPage .jsw-browser-scroll {
+            max-height: 72vh;
+            overflow-y: auto;
+            padding: 0.5em;
+        }
+        #JumpscareWarningsConfigPage .jsw-group-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0.55em 0.7em;
+            margin-top: 0.35em;
+            border-radius: 4px;
+            background: rgba(255, 255, 255, 0.08);
+            font-weight: 700;
+            cursor: pointer;
+            user-select: none;
+        }
+        #JumpscareWarningsConfigPage .jsw-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5em;
+            padding: 0.5em 0.7em;
+            margin: 2px 0;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background 0.12s ease;
+        }
+        #JumpscareWarningsConfigPage .jsw-row:hover {
+            background: rgba(255, 255, 255, 0.09);
+        }
+        #JumpscareWarningsConfigPage .jsw-row.selected {
+            background: rgba(0, 164, 220, 0.25);
+            outline: 1px solid #00a4dc;
+        }
+        #JumpscareWarningsConfigPage .jsw-row-title {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: 0.94em;
+        }
+        #JumpscareWarningsConfigPage .jsw-indent-1 {
+            padding-left: 1.15em;
+        }
+        #JumpscareWarningsConfigPage .jsw-indent-2 {
+            padding-left: 2.15em;
+        }
+        #JumpscareWarningsConfigPage .jsw-badges {
+            display: flex;
+            gap: 0.35em;
+            align-items: center;
+            flex-shrink: 0;
+        }
+        #JumpscareWarningsConfigPage .jsw-pill {
+            display: inline-block;
+            font-size: 0.76em;
+            font-weight: 600;
+            padding: 0.18em 0.52em;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.12);
+            color: rgba(255, 255, 255, 0.9);
+            white-space: nowrap;
+        }
+        #JumpscareWarningsConfigPage .jsw-pill-scare {
+            background: rgba(230, 126, 34, 0.28);
+            color: #ffb86c;
+        }
+        #JumpscareWarningsConfigPage .jsw-pill-major {
+            background: rgba(231, 76, 60, 0.32);
+            color: #ff8a80;
+        }
+        #JumpscareWarningsConfigPage .jsw-pill-minor {
+            background: rgba(241, 196, 15, 0.2);
+            color: #ffe082;
+        }
+        #JumpscareWarningsConfigPage .jsw-pill-source {
+            background: rgba(0, 164, 220, 0.22);
+            color: #7cdbff;
+        }
+        #JumpscareWarningsConfigPage .jsw-pill-custom {
+            background: rgba(155, 89, 182, 0.3);
+            color: #e1b8ff;
+        }
+        #JumpscareWarningsConfigPage .jsw-pill-unscanned {
+            background: rgba(255, 255, 255, 0.08);
+            color: rgba(255, 255, 255, 0.55);
+        }
+        #JumpscareWarningsConfigPage .jsw-detail-body {
+            padding: 1.1em;
+        }
+        #JumpscareWarningsConfigPage .jsw-detail-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 1em;
+            flex-wrap: wrap;
+            padding-bottom: 0.9em;
+            margin-bottom: 1em;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+        }
+        #JumpscareWarningsConfigPage .jsw-detail-meta {
+            font-size: 0.88em;
+            color: rgba(255, 255, 255, 0.72);
+            line-height: 1.6;
+            margin-top: 0.35em;
+        }
+        #JumpscareWarningsConfigPage .jsw-notice {
+            padding: 0.75em 0.95em;
+            border-radius: 5px;
+            background: rgba(241, 196, 15, 0.14);
+            border: 1px solid rgba(241, 196, 15, 0.35);
+            color: #ffe082;
+            margin-bottom: 1em;
+            font-size: 0.9em;
+        }
+        #JumpscareWarningsConfigPage .jsw-action-bar {
+            display: flex;
+            gap: 0.6em;
+            flex-wrap: wrap;
+            align-items: center;
+            margin-bottom: 0.85em;
+        }
+        #JumpscareWarningsConfigPage .jsw-table-wrap {
+            overflow-x: auto;
+            margin-bottom: 1.25em;
+        }
+        #JumpscareWarningsConfigPage table.jsw-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.92em;
+        }
+        #JumpscareWarningsConfigPage table.jsw-table th,
+        #JumpscareWarningsConfigPage table.jsw-table td {
+            text-align: left;
+            padding: 0.55em 0.6em;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            vertical-align: middle;
+        }
+        #JumpscareWarningsConfigPage table.jsw-table th {
+            color: rgba(255, 255, 255, 0.68);
+            font-weight: 600;
+            font-size: 0.84em;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+        }
+        #JumpscareWarningsConfigPage .jsw-row-disabled {
+            opacity: 0.48;
+        }
+        #JumpscareWarningsConfigPage .jsw-time-cell {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        #JumpscareWarningsConfigPage .jsw-inline-input {
+            width: 100%;
+            min-width: 180px;
+            box-sizing: border-box;
+            background: rgba(0, 0, 0, 0.35);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            color: #fff;
+            border-radius: 4px;
+            padding: 0.4em 0.55em;
+            font-size: 0.9em;
+        }
+        #JumpscareWarningsConfigPage .jsw-desc-hint {
+            font-size: 0.82em;
+            color: rgba(255, 255, 255, 0.6);
+            margin-bottom: 0.25em;
+        }
+        #JumpscareWarningsConfigPage .jsw-add-card {
+            padding: 1em;
+            border-radius: 6px;
+            background: rgba(0, 164, 220, 0.08);
+            border: 1px solid rgba(0, 164, 220, 0.28);
+        }
+        #JumpscareWarningsConfigPage .jsw-add-grid {
+            display: grid;
+            grid-template-columns: 150px 130px 1fr auto;
+            gap: 0.65em;
+            align-items: end;
+            margin-top: 0.6em;
+        }
+        @media (max-width: 760px) {
+            #JumpscareWarningsConfigPage .jsw-add-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+        #JumpscareWarningsConfigPage .jsw-add-grid label {
+            display: block;
+            font-size: 0.82em;
+            color: rgba(255, 255, 255, 0.78);
+            margin-bottom: 0.3em;
+        }
+        #JumpscareWarningsConfigPage .jsw-add-grid input,
+        #JumpscareWarningsConfigPage .jsw-add-grid select {
+            width: 100%;
+            box-sizing: border-box;
+            background: rgba(0, 0, 0, 0.4);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            color: #fff;
+            border-radius: 4px;
+            padding: 0.55em 0.65em;
+            font-size: 0.92em;
+        }
+        #JumpscareWarningsConfigPage .jsw-small-btn {
+            background: rgba(255, 255, 255, 0.12);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: #fff;
+            border-radius: 4px;
+            padding: 0.42em 0.75em;
+            cursor: pointer;
+            font-size: 0.86em;
+            font-weight: 600;
+        }
+        #JumpscareWarningsConfigPage .jsw-small-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+        #JumpscareWarningsConfigPage .jsw-small-btn-primary {
+            background: #00a4dc;
+            border-color: #00a4dc;
+            color: #fff;
+        }
+        #JumpscareWarningsConfigPage .jsw-small-btn-primary:hover {
+            background: #00b8f5;
+        }
+        #JumpscareWarningsConfigPage .jsw-small-btn-danger {
+            background: rgba(231, 76, 60, 0.25);
+            border-color: rgba(231, 76, 60, 0.5);
+            color: #ff9e94;
+        }
+        #JumpscareWarningsConfigPage .jsw-small-btn-danger:hover {
+            background: rgba(231, 76, 60, 0.45);
+        }
+        #JumpscareWarningsConfigPage .jsw-dirty-badge {
+            color: #ffe082;
+            font-size: 0.86em;
+            font-weight: 600;
+        }
+    </style>
+
     <div data-role="content">
         <div class="content-primary">
-            <form id="JumpscareWarningsConfigForm">
-                <div class="sectionTitleContainer flex align-items-center">
-                    <h2 class="sectionTitle">Jumpscare Warnings Settings</h2>
-                </div>
-                <p class="fieldDescription">
-                    Generates standard UTF-8 <code>.srt</code> warning tracks (Direct Play compatible with Moonfin and all Jellyfin clients) using a hybrid waterfall: Custom JSON &rarr; WhenJumpScare.com (TMDB) &rarr; Where's The Jump? &rarr; Local FFmpeg Audio-Spike Detection.
-                </p>
+            <div class="sectionTitleContainer flex align-items-center">
+                <h2 class="sectionTitle">Jumpscare Warnings</h2>
+            </div>
 
-                <!-- Status & Quick Actions -->
-                <div class="verticalSection" style="padding: 1em; border-radius: 6px; background: rgba(255,255,255,0.05); margin-bottom: 1.5em;">
-                    <h3 style="margin-top: 0;">Scan Status &amp; Actions</h3>
-                    <div id="scanStatsBox" style="margin-bottom: 1em; line-height: 1.6;">Loading scan statistics...</div>
-                    <div style="display: flex; gap: 0.75em; flex-wrap: wrap;">
-                        <button id="btnScanNow" is="emby-button" type="button" class="raised button-submit">
-                            <span>Run Library Scan Now</span>
-                        </button>
-                        <button id="btnClearCache" is="emby-button" type="button" class="raised">
-                            <span>Clear Scan Cache</span>
-                        </button>
-                    </div>
-                </div>
+            <!-- Top-Level Navigation Tabs -->
+            <div class="jsw-tabs">
+                <button type="button" class="jsw-tab-btn active" data-tab="manager">Library &amp; Jumpscare Manager</button>
+                <button type="button" class="jsw-tab-btn" data-tab="settings">Scanner &amp; Subtitle Settings</button>
+            </div>
 
-                <!-- Detection Sources -->
-                <div class="verticalSection">
-                    <h3>Detection Sources (Waterfall Order)</h3>
-                    <div class="checkboxContainer checkboxContainer-withDescription">
-                        <label class="emby-checkbox-label">
-                            <input id="chkEnableCustomJson" type="checkbox" is="emby-checkbox" />
-                            <span>Enable Local Custom JSON Overrides</span>
-                        </label>
-                        <div class="fieldDescription">Checks <code>custom-jumpscares.json</code> inside the plugin's data folder first for manual overrides.</div>
-                    </div>
-                    <div class="checkboxContainer checkboxContainer-withDescription">
-                        <label class="emby-checkbox-label">
-                            <input id="chkEnableWhenJumpScare" type="checkbox" is="emby-checkbox" />
-                            <span>Enable WhenJumpScare.com Lookup (TMDB-Matched)</span>
-                        </label>
-                        <div class="fieldDescription">Matches movies accurately by TMDB ID against the cached WhenJumpScare catalog.</div>
-                    </div>
-                    <div class="checkboxContainer checkboxContainer-withDescription">
-                        <label class="emby-checkbox-label">
-                            <input id="chkEnableWheresTheJump" type="checkbox" is="emby-checkbox" />
-                            <span>Enable Where's The Jump? Fallback Lookup</span>
-                        </label>
-                        <div class="fieldDescription">Fallback lookup by Title + Year for older horror movies not listed on WhenJumpScare.</div>
-                    </div>
-                    <div class="checkboxContainer checkboxContainer-withDescription">
-                        <label class="emby-checkbox-label">
-                            <input id="chkEnableFfmpegFallback" type="checkbox" is="emby-checkbox" />
-                            <span>Enable Local FFmpeg Audio-Spike Fallback</span>
-                        </label>
-                        <div class="fieldDescription">Uses Jellyfin's built-in FFmpeg to detect sudden quiet-to-loud audio spikes on unlisted movies and TV episodes (100% local, no internet required).</div>
-                    </div>
+            <!-- TAB 1: Interactive Library & Jumpscare Manager -->
+            <div id="tabManager">
+                <div class="jsw-toolbar">
+                    <input id="txtCatalogSearch" class="jsw-search" type="text" placeholder="Search movies, TV shows, or episodes..." />
+                    <select id="selMediaTypeFilter" aria-label="Media type filter">
+                        <option value="all">All (Movies &amp; TV)</option>
+                        <option value="movies">Movies Only</option>
+                        <option value="series">TV Shows Only</option>
+                    </select>
+                    <select id="selStatusFilter" aria-label="Status and source filter">
+                        <option value="all">All Statuses &amp; Sources</option>
+                        <option value="has_scares">Has Jumpscares (&gt; 0)</option>
+                        <option value="enabled_scares">Has Enabled Jumpscares</option>
+                        <option value="no_scares">No Jumpscares Found (0)</option>
+                        <option value="unscanned">Unscanned Items</option>
+                        <option value="customized">Customized / Manual Edits</option>
+                        <option value="src_WhenJumpScare">Source: WhenJumpScare.com</option>
+                        <option value="src_WheresTheJump">Source: Where's The Jump?</option>
+                        <option value="src_AudioAnalysis">Source: FFmpeg Audio</option>
+                        <option value="src_CustomJson">Source: custom-jumpscares.json</option>
+                        <option value="src_ManualCustom">Source: Manual (Custom)</option>
+                    </select>
+                    <button id="btnRefreshCatalog" type="button" class="jsw-small-btn">Refresh List</button>
                 </div>
 
-                <!-- Scan Scope -->
-                <div class="verticalSection">
-                    <h3>Library &amp; Scan Scope</h3>
-                    <div class="checkboxContainer checkboxContainer-withDescription">
-                        <label class="emby-checkbox-label">
-                            <input id="chkScanOnItemAdded" type="checkbox" is="emby-checkbox" />
-                            <span>Auto-scan newly added movies and episodes</span>
-                        </label>
-                        <div class="fieldDescription">Automatically generates warning subtitles shortly after new media is imported into Jellyfin.</div>
-                    </div>
-                    <div class="checkboxContainer">
-                        <label class="emby-checkbox-label">
-                            <input id="chkIncludeMovies" type="checkbox" is="emby-checkbox" />
-                            <span>Scan Movies</span>
-                        </label>
-                    </div>
-                    <div class="checkboxContainer">
-                        <label class="emby-checkbox-label">
-                            <input id="chkIncludeEpisodes" type="checkbox" is="emby-checkbox" />
-                            <span>Scan TV Episodes</span>
-                        </label>
-                    </div>
-                    <div class="inputContainer" style="margin-top: 1em;">
-                        <label class="inputLabel">Libraries to Scan (leave all unchecked to scan every Movie/TV library)</label>
-                        <div id="libraryCheckboxes" style="margin-top: 0.5em; display: flex; flex-direction: column; gap: 0.35em;">
-                            Loading libraries...
+                <div class="jsw-split">
+                    <!-- Left Pane: Movies & Expandable TV Shows -> Seasons -> Episodes -->
+                    <div class="jsw-pane">
+                        <div id="catalogListContainer" class="jsw-browser-scroll">
+                            <div style="padding: 1em; color: rgba(255,255,255,0.65);">Loading library catalog...</div>
                         </div>
                     </div>
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="txtGenreFilterCsv">Optional Genre Filter (comma-separated)</label>
-                        <input id="txtGenreFilterCsv" type="text" is="emby-input" placeholder="Leave blank for all genres, or e.g. Horror, Thriller, Mystery" />
-                        <div class="fieldDescription">Leave blank to scan all items in selected libraries.</div>
-                    </div>
-                </div>
 
-                <!-- Subtitle Output -->
-                <div class="verticalSection">
-                    <h3>Subtitle Output (Moonfin / Universal SRT)</h3>
-                    <div class="checkboxContainer checkboxContainer-withDescription">
-                        <label class="emby-checkbox-label">
-                            <input id="chkGenerateStandaloneSubtitle" type="checkbox" is="emby-checkbox" />
-                            <span>Generate Standalone Warning Track</span>
-                        </label>
-                        <div class="fieldDescription">Creates a warning-only <code>.srt</code> sidecar (great when watching with normal subtitles off).</div>
-                    </div>
-                    <div class="checkboxContainer checkboxContainer-withDescription">
-                        <label class="emby-checkbox-label">
-                            <input id="chkGenerateMergedSubtitle" type="checkbox" is="emby-checkbox" />
-                            <span>Generate Merged Track (Dialogue + Warnings)</span>
-                        </label>
-                        <div class="fieldDescription">Combines your existing subtitle track with jumpscare warnings into one clean, non-overlapping <code>.srt</code>.</div>
-                    </div>
-                    <div class="checkboxContainer checkboxContainer-withDescription">
-                        <label class="emby-checkbox-label">
-                            <input id="chkExtractEmbeddedSubtitles" type="checkbox" is="emby-checkbox" />
-                            <span>Extract Embedded Text Subtitles When No External .srt Exists</span>
-                        </label>
-                        <div class="fieldDescription">If a movie/episode only has embedded MKV/MP4 subtitles (SRT/ASS/WebVTT), extract them via FFmpeg to build the merged track.</div>
-                    </div>
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="txtSubtitleLanguage">Subtitle Language Code</label>
-                        <input id="txtSubtitleLanguage" type="text" is="emby-input" />
-                        <div class="fieldDescription">ISO-639 code (e.g. <code>en</code>, <code>es</code>, <code>fr</code>).</div>
-                    </div>
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="txtStandaloneTrackTag">Standalone Track Label Tag</label>
-                        <input id="txtStandaloneTrackTag" type="text" is="emby-input" />
-                        <div class="fieldDescription">Avoid spaces (e.g. <code>Jumpscare-Warnings</code>). Produces <code>Movie.en.Jumpscare-Warnings.srt</code>.</div>
-                    </div>
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="txtMergedTrackTag">Merged Track Label Tag</label>
-                        <input id="txtMergedTrackTag" type="text" is="emby-input" />
-                        <div class="fieldDescription">Avoid spaces (e.g. <code>Jumpscare-Merged</code>). Produces <code>Movie.en.Jumpscare-Merged.srt</code>.</div>
-                    </div>
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="txtLeadTimeSeconds">Warning Lead Time (seconds)</label>
-                        <input id="txtLeadTimeSeconds" type="number" min="2" max="15" is="emby-input" />
-                    </div>
-                    <div class="checkboxContainer">
-                        <label class="emby-checkbox-label">
-                            <input id="chkUseLiveCountdown" type="checkbox" is="emby-checkbox" />
-                            <span>Show Live 1-Second Countdown ("in 5... 4... 3...")</span>
-                        </label>
-                    </div>
-                    <div class="checkboxContainer">
-                        <label class="emby-checkbox-label">
-                            <input id="chkMajorScaresOnly" type="checkbox" is="emby-checkbox" />
-                            <span>Major Jumpscares Only (skip minor startles)</span>
-                        </label>
-                    </div>
-                    <div class="checkboxContainer">
-                        <label class="emby-checkbox-label">
-                            <input id="chkIncludeDescription" type="checkbox" is="emby-checkbox" />
-                            <span>Include Scare Description (may contain minor spoilers)</span>
-                        </label>
-                    </div>
-                    <div class="checkboxContainer">
-                        <label class="emby-checkbox-label">
-                            <input id="chkDistinguishEstimated" type="checkbox" is="emby-checkbox" />
-                            <span>Mark Audio-Estimated Warnings with [~] (vs [!] for database matches)</span>
-                        </label>
+                    <!-- Right Pane: Selected Movie / Episode Jumpscare Editor -->
+                    <div class="jsw-pane">
+                        <div id="itemDetailContainer" class="jsw-detail-body">
+                            <div style="padding: 2em 1em; text-align: center; color: rgba(255,255,255,0.65);">
+                                <h3 style="margin-top: 0; color: #fff;">Select a Movie or Episode</h3>
+                                <p>Click any Movie or expand a TV Show &rarr; Season &rarr; Episode on the left to inspect its scanned jumpscares, see how each was detected, toggle individual scares on/off, or add custom timestamp triggers.</p>
+                            </div>
+                        </div>
                     </div>
                 </div>
+            </div>
 
-                <!-- FFmpeg Audio Detector Tuning -->
-                <div class="verticalSection">
-                    <h3>Local FFmpeg Audio Detector Tuning</h3>
-                    <div class="selectContainer">
-                        <label class="selectLabel" for="selAudioSensitivity">Detection Sensitivity</label>
-                        <select id="selAudioSensitivity" is="emby-select" class="emby-select-withcolor emby-select">
-                            <option value="Low">Low (fewer false positives, catches biggest spikes)</option>
-                            <option value="Medium">Medium (balanced - recommended)</option>
-                            <option value="High">High (more sensitive, may catch slamming doors/gunshots)</option>
-                        </select>
-                    </div>
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="txtAudioCooldownSeconds">Minimum Cooldown Between Audio Spikes (seconds)</label>
-                        <input id="txtAudioCooldownSeconds" type="number" min="5" max="120" is="emby-input" />
-                    </div>
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="txtAudioIgnoreEdgeSeconds">Ignore Intro/Credits Edge Buffer (seconds)</label>
-                        <input id="txtAudioIgnoreEdgeSeconds" type="number" min="0" max="300" is="emby-input" />
-                    </div>
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="txtMaxAudioDetectionsPerHour">Max Audio Detections Per Hour</label>
-                        <input id="txtMaxAudioDetectionsPerHour" type="number" min="3" max="60" is="emby-input" />
-                        <div class="fieldDescription">Caps noisy action titles to only the sharpest quiet-to-loud transitions.</div>
-                    </div>
-                </div>
+            <!-- TAB 2: Scanner & Subtitle Settings -->
+            <div id="tabSettings" class="jsw-hidden">
+                <form id="JumpscareWarningsConfigForm">
+                    <p class="fieldDescription">
+                        Generates standard UTF-8 <code>.srt</code> warning tracks (Direct Play compatible with Moonfin and all Jellyfin clients) using a hybrid waterfall: Custom JSON &rarr; WhenJumpScare.com (TMDB) &rarr; Where's The Jump? &rarr; Local FFmpeg Audio-Spike Detection.
+                    </p>
 
-                <!-- Storage / TrueNAS -->
-                <div class="verticalSection">
-                    <h3>Storage &amp; TrueNAS Notes</h3>
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="txtFallbackOutputDirectory">Optional Fallback Output Directory</label>
-                        <input id="txtFallbackOutputDirectory" type="text" is="emby-input" placeholder="Leave empty to save sidecar .srt files next to media" />
-                        <div class="fieldDescription">Only needed if your TrueNAS media dataset is mounted read-only. For automatic Jellyfin/Moonfin discovery, leave empty and ensure Jellyfin's app user (UID 568 on TrueNAS) has write permissions on your media dataset.</div>
+                    <!-- Status & Quick Actions -->
+                    <div class="verticalSection" style="padding: 1em; border-radius: 6px; background: rgba(255,255,255,0.05); margin-bottom: 1.5em;">
+                        <h3 style="margin-top: 0;">Scan Status &amp; Actions</h3>
+                        <div id="scanStatsBox" style="margin-bottom: 1em; line-height: 1.6;">Loading scan statistics...</div>
+                        <div style="display: flex; gap: 0.75em; flex-wrap: wrap;">
+                            <button id="btnScanNow" is="emby-button" type="button" class="raised button-submit">
+                                <span>Run Library Scan Now</span>
+                            </button>
+                            <button id="btnClearCache" is="emby-button" type="button" class="raised">
+                                <span>Clear Scan Cache</span>
+                            </button>
+                        </div>
                     </div>
-                </div>
 
-                <div>
-                    <button is="emby-button" type="submit" class="raised button-submit block">
-                        <span>Save Settings</span>
-                    </button>
-                </div>
-            </form>
+                    <!-- Detection Sources -->
+                    <div class="verticalSection">
+                        <h3>Detection Sources (Waterfall Order)</h3>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="chkEnableCustomJson" type="checkbox" is="emby-checkbox" />
+                                <span>Enable Local Custom JSON Overrides</span>
+                            </label>
+                            <div class="fieldDescription">Checks <code>custom-jumpscares.json</code> inside the plugin's data folder first for manual overrides.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="chkEnableWhenJumpScare" type="checkbox" is="emby-checkbox" />
+                                <span>Enable WhenJumpScare.com Lookup (TMDB-Matched)</span>
+                            </label>
+                            <div class="fieldDescription">Matches movies accurately by TMDB ID against the cached WhenJumpScare catalog.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="chkEnableWheresTheJump" type="checkbox" is="emby-checkbox" />
+                                <span>Enable Where's The Jump? Fallback Lookup</span>
+                            </label>
+                            <div class="fieldDescription">Fallback lookup by Title + Year for older horror movies not listed on WhenJumpScare.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="chkEnableFfmpegFallback" type="checkbox" is="emby-checkbox" />
+                                <span>Enable Local FFmpeg Audio-Spike Fallback</span>
+                            </label>
+                            <div class="fieldDescription">Uses Jellyfin's built-in FFmpeg to detect sudden quiet-to-loud audio spikes on unlisted movies and TV episodes (100% local, no internet required).</div>
+                        </div>
+                    </div>
+
+                    <!-- Scan Scope -->
+                    <div class="verticalSection">
+                        <h3>Library &amp; Scan Scope</h3>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="chkScanOnItemAdded" type="checkbox" is="emby-checkbox" />
+                                <span>Auto-scan newly added movies and episodes</span>
+                            </label>
+                            <div class="fieldDescription">Automatically generates warning subtitles shortly after new media is imported into Jellyfin.</div>
+                        </div>
+                        <div class="checkboxContainer">
+                            <label class="emby-checkbox-label">
+                                <input id="chkIncludeMovies" type="checkbox" is="emby-checkbox" />
+                                <span>Scan Movies</span>
+                            </label>
+                        </div>
+                        <div class="checkboxContainer">
+                            <label class="emby-checkbox-label">
+                                <input id="chkIncludeEpisodes" type="checkbox" is="emby-checkbox" />
+                                <span>Scan TV Episodes</span>
+                            </label>
+                        </div>
+                        <div class="inputContainer" style="margin-top: 1em;">
+                            <label class="inputLabel">Libraries to Scan (leave all unchecked to scan every Movie/TV library)</label>
+                            <div id="libraryCheckboxes" style="margin-top: 0.5em; display: flex; flex-direction: column; gap: 0.35em;">
+                                Loading libraries...
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtGenreFilterCsv">Optional Genre Filter (comma-separated)</label>
+                            <input id="txtGenreFilterCsv" type="text" is="emby-input" placeholder="Leave blank for all genres, or e.g. Horror, Thriller, Mystery" />
+                            <div class="fieldDescription">Leave blank to scan all items in selected libraries.</div>
+                        </div>
+                    </div>
+
+                    <!-- Subtitle Output -->
+                    <div class="verticalSection">
+                        <h3>Subtitle Output (Moonfin / Universal SRT)</h3>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="chkGenerateStandaloneSubtitle" type="checkbox" is="emby-checkbox" />
+                                <span>Generate Standalone Warning Track</span>
+                            </label>
+                            <div class="fieldDescription">Creates a warning-only <code>.srt</code> sidecar (great when watching with normal subtitles off).</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="chkGenerateMergedSubtitle" type="checkbox" is="emby-checkbox" />
+                                <span>Generate Merged Track (Dialogue + Warnings)</span>
+                            </label>
+                            <div class="fieldDescription">Combines your existing subtitle track with jumpscare warnings into one clean, non-overlapping <code>.srt</code>.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="chkExtractEmbeddedSubtitles" type="checkbox" is="emby-checkbox" />
+                                <span>Extract Embedded Text Subtitles When No External .srt Exists</span>
+                            </label>
+                            <div class="fieldDescription">If a movie/episode only has embedded MKV/MP4 subtitles (SRT/ASS/WebVTT), extract them via FFmpeg to build the merged track.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtSubtitleLanguage">Subtitle Language Code</label>
+                            <input id="txtSubtitleLanguage" type="text" is="emby-input" />
+                            <div class="fieldDescription">ISO-639 code (e.g. <code>en</code>, <code>es</code>, <code>fr</code>).</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtStandaloneTrackTag">Standalone Track Label Tag</label>
+                            <input id="txtStandaloneTrackTag" type="text" is="emby-input" />
+                            <div class="fieldDescription">Avoid spaces (e.g. <code>Jumpscare-Warnings</code>). Produces <code>Movie.en.Jumpscare-Warnings.srt</code>.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtMergedTrackTag">Merged Track Label Tag</label>
+                            <input id="txtMergedTrackTag" type="text" is="emby-input" />
+                            <div class="fieldDescription">Avoid spaces (e.g. <code>Jumpscare-Merged</code>). Produces <code>Movie.en.Jumpscare-Merged.srt</code>.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtLeadTimeSeconds">Warning Lead Time (seconds)</label>
+                            <input id="txtLeadTimeSeconds" type="number" min="2" max="15" is="emby-input" />
+                        </div>
+                        <div class="checkboxContainer">
+                            <label class="emby-checkbox-label">
+                                <input id="chkUseLiveCountdown" type="checkbox" is="emby-checkbox" />
+                                <span>Show Live 1-Second Countdown ("in 5... 4... 3...")</span>
+                            </label>
+                        </div>
+                        <div class="checkboxContainer">
+                            <label class="emby-checkbox-label">
+                                <input id="chkMajorScaresOnly" type="checkbox" is="emby-checkbox" />
+                                <span>Major Jumpscares Only (skip minor startles)</span>
+                            </label>
+                        </div>
+                        <div class="checkboxContainer">
+                            <label class="emby-checkbox-label">
+                                <input id="chkIncludeDescription" type="checkbox" is="emby-checkbox" />
+                                <span>Include Scare Description (may contain minor spoilers)</span>
+                            </label>
+                        </div>
+                        <div class="checkboxContainer">
+                            <label class="emby-checkbox-label">
+                                <input id="chkDistinguishEstimated" type="checkbox" is="emby-checkbox" />
+                                <span>Mark Audio-Estimated Warnings with [~] (vs [!] for database matches)</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- FFmpeg Audio Detector Tuning -->
+                    <div class="verticalSection">
+                        <h3>Local FFmpeg Audio Detector Tuning</h3>
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="selAudioSensitivity">Detection Sensitivity</label>
+                            <select id="selAudioSensitivity" is="emby-select" class="emby-select-withcolor emby-select">
+                                <option value="Low">Low (fewer false positives, catches biggest spikes)</option>
+                                <option value="Medium">Medium (balanced - recommended)</option>
+                                <option value="High">High (more sensitive, may catch slamming doors/gunshots)</option>
+                            </select>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtAudioCooldownSeconds">Minimum Cooldown Between Audio Spikes (seconds)</label>
+                            <input id="txtAudioCooldownSeconds" type="number" min="5" max="120" is="emby-input" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtAudioIgnoreEdgeSeconds">Ignore Intro/Credits Edge Buffer (seconds)</label>
+                            <input id="txtAudioIgnoreEdgeSeconds" type="number" min="0" max="300" is="emby-input" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtMaxAudioDetectionsPerHour">Max Audio Detections Per Hour</label>
+                            <input id="txtMaxAudioDetectionsPerHour" type="number" min="3" max="60" is="emby-input" />
+                            <div class="fieldDescription">Caps noisy action titles to only the sharpest quiet-to-loud transitions.</div>
+                        </div>
+                    </div>
+
+                    <!-- Storage / TrueNAS -->
+                    <div class="verticalSection">
+                        <h3>Storage &amp; TrueNAS Notes</h3>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtFallbackOutputDirectory">Optional Fallback Output Directory</label>
+                            <input id="txtFallbackOutputDirectory" type="text" is="emby-input" placeholder="Leave empty to save sidecar .srt files next to media" />
+                            <div class="fieldDescription">Only needed if your TrueNAS media dataset is mounted read-only. For automatic Jellyfin/Moonfin discovery, leave empty and ensure Jellyfin's app user (UID 568 on TrueNAS) has write permissions on your media dataset.</div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <button is="emby-button" type="submit" class="raised button-submit block">
+                            <span>Save Settings</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
         </div>
     </div>
 
     <script type="text/javascript">
-        var JumpscareConfig = {
-            pluginUniqueId: 'e3f8c2a1-7b4d-4e92-a813-5c9d2f1e6b40'
-        };
+        (function () {
+            var PLUGIN_ID = 'e3f8c2a1-7b4d-4e92-a813-5c9d2f1e6b40';
+            var page = document.querySelector('#JumpscareWarningsConfigPage');
 
-        function loadStats() {
-            var statsBox = document.querySelector('#scanStatsBox');
-            ApiClient.getJSON(ApiClient.getUrl('JumpscareWarnings/Stats')).then(function (stats) {
-                var lastRun = stats.LastScannedUtc ? new Date(stats.LastScannedUtc).toLocaleString() : 'Never';
-                statsBox.innerHTML =
-                    '<strong>Cached Items Scanned:</strong> ' + stats.TotalScanned +
-                    ' &nbsp;|&nbsp; <strong>Items With Scares:</strong> ' + stats.TotalWithScares +
-                    ' &nbsp;|&nbsp; <strong>SRT Tracks Generated:</strong> ' + stats.TotalSubtitlesGenerated + '<br/>' +
-                    '<strong>Sources:</strong> WhenJumpScare (' + stats.WhenJumpScareMatches +
-                    '), Where\'s The Jump (' + stats.WheresTheJumpMatches +
-                    '), Custom JSON (' + stats.CustomJsonMatches +
-                    '), FFmpeg Audio (' + stats.AudioFallbackMatches + ')<br/>' +
-                    '<strong>Last Scan Activity:</strong> ' + lastRun;
-            }).catch(function () {
-                statsBox.textContent = 'Stats unavailable until the plugin finishes initializing.';
-            });
-        }
+            var state = {
+                catalog: { Movies: [], Series: [] },
+                selectedItemId: null,
+                currentDetail: null,
+                dirty: false,
+                collapsedGroups: { movies: false, series: false },
+                expandedSeries: {},
+                expandedSeasons: {}
+            };
 
-        function renderLibraries(selectedIds) {
-            var container = document.querySelector('#libraryCheckboxes');
-            ApiClient.getVirtualFolders().then(function (folders) {
-                var valid = folders.filter(function (f) {
-                    return !f.CollectionType || f.CollectionType === 'movies' || f.CollectionType === 'tvshows' || f.CollectionType === 'mixed';
-                });
-                if (!valid.length) {
-                    container.textContent = 'No movie or TV libraries found.';
-                    return;
+            function escapeHtml(str) {
+                if (str === null || str === undefined) return '';
+                return String(str)
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#39;');
+            }
+
+            function ajaxJson(method, endpoint, bodyObj) {
+                var opts = {
+                    type: method,
+                    url: ApiClient.getUrl(endpoint),
+                    dataType: 'json'
+                };
+                if (bodyObj !== undefined) {
+                    opts.data = JSON.stringify(bodyObj);
+                    opts.contentType = 'application/json';
                 }
+                return ApiClient.ajax(opts);
+            }
+
+            // --- Tab Switching ---
+            page.querySelectorAll('.jsw-tab-btn').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var tab = btn.getAttribute('data-tab');
+                    page.querySelectorAll('.jsw-tab-btn').forEach(function (b) {
+                        b.classList.toggle('active', b === btn);
+                    });
+                    page.querySelector('#tabManager').classList.toggle('jsw-hidden', tab !== 'manager');
+                    page.querySelector('#tabSettings').classList.toggle('jsw-hidden', tab !== 'settings');
+                    if (tab === 'settings') {
+                        loadStats();
+                    }
+                });
+            });
+
+            // --- Status / Filter Helpers ---
+            function matchesStatusFilter(item, statusFilter) {
+                if (statusFilter === 'all') return true;
+                if (statusFilter === 'has_scares') return item.TotalScares > 0;
+                if (statusFilter === 'enabled_scares') return item.EnabledScares > 0;
+                if (statusFilter === 'no_scares') return item.IsScanned && item.TotalScares === 0;
+                if (statusFilter === 'unscanned') return !item.IsScanned;
+                if (statusFilter === 'customized') return !!item.HasCustomizations;
+                if (statusFilter.indexOf('src_') === 0) {
+                    var targetSrc = statusFilter.substring(4);
+                    return item.PrimarySource === targetSrc;
+                }
+                return true;
+            }
+
+            function renderCountBadge(item) {
+                if (!item.IsScanned && item.TotalScares === 0) {
+                    return '<span class="jsw-pill jsw-pill-unscanned">Unscanned</span>';
+                }
+                if (item.TotalScares === 0) {
+                    return '<span class="jsw-pill">0 scares</span>';
+                }
+                var txt = item.EnabledScares === item.TotalScares
+                    ? (item.TotalScares + (item.TotalScares === 1 ? ' scare' : ' scares'))
+                    : (item.EnabledScares + '/' + item.TotalScares + ' on');
+                return '<span class="jsw-pill jsw-pill-scare">' + escapeHtml(txt) + '</span>';
+            }
+
+            function renderCatalog() {
+                var container = page.querySelector('#catalogListContainer');
+                var search = (page.querySelector('#txtCatalogSearch').value || '').trim().toLowerCase();
+                var typeFilter = page.querySelector('#selMediaTypeFilter').value || 'all';
+                var statusFilter = page.querySelector('#selStatusFilter').value || 'all';
+                var isFiltering = search.length > 0 || statusFilter !== 'all';
+
+                var movies = (state.catalog.Movies || []).filter(function (m) {
+                    if (typeFilter === 'series') return false;
+                    if (search && (m.Name || '').toLowerCase().indexOf(search) === -1) return false;
+                    return matchesStatusFilter(m, statusFilter);
+                });
+
+                var filteredSeries = [];
+                if (typeFilter !== 'movies') {
+                    (state.catalog.Series || []).forEach(function (s) {
+                        var seriesNameMatch = search && (s.Name || '').toLowerCase().indexOf(search) !== -1;
+                        var matchedSeasons = [];
+
+                        (s.Seasons || []).forEach(function (season) {
+                            var matchedEpisodes = (season.Episodes || []).filter(function (ep) {
+                                var epSearchOk = !search || seriesNameMatch || (ep.Name || '').toLowerCase().indexOf(search) !== -1;
+                                if (!epSearchOk) return false;
+                                return matchesStatusFilter(ep, statusFilter);
+                            });
+
+                            if (matchedEpisodes.length > 0) {
+                                matchedSeasons.push({
+                                    SeasonNumber: season.SeasonNumber,
+                                    Name: season.Name,
+                                    Episodes: matchedEpisodes,
+                                    TotalScares: matchedEpisodes.reduce(function (a, e) { return a + e.TotalScares; }, 0)
+                                });
+                            }
+                        });
+
+                        if (matchedSeasons.length > 0) {
+                            var epCount = matchedSeasons.reduce(function (a, se) { return a + se.Episodes.length; }, 0);
+                            var scareSum = matchedSeasons.reduce(function (a, se) { return a + se.TotalScares; }, 0);
+                            filteredSeries.push({
+                                SeriesKey: s.SeriesKey,
+                                Name: s.Name,
+                                Year: s.Year,
+                                EpisodeCount: epCount,
+                                TotalScares: scareSum,
+                                Seasons: matchedSeasons
+                            });
+                        }
+                    });
+                }
+
                 var html = '';
-                valid.forEach(function (f) {
-                    var id = f.ItemId || '';
-                    var checked = selectedIds.indexOf(id) !== -1 ? 'checked' : '';
-                    html += '<label class="emby-checkbox-label">' +
-                        '<input type="checkbox" is="emby-checkbox" class="chkLibrary" data-lib-id="' + id + '" ' + checked + ' />' +
-                        '<span>' + f.Name + ' (' + (f.CollectionType || 'mixed') + ')</span>' +
-                        '</label>';
-                });
+
+                if (typeFilter !== 'series') {
+                    var moviesArrow = state.collapsedGroups.movies ? '&#9654;' : '&#9660;';
+                    html += '<div class="jsw-group-header" data-toggle-group="movies">' +
+                        '<span>' + moviesArrow + ' Movies (' + movies.length + ')</span>' +
+                        '</div>';
+                    if (!state.collapsedGroups.movies) {
+                        if (movies.length === 0) {
+                            html += '<div style="padding: 0.6em 0.9em; font-size: 0.88em; color: rgba(255,255,255,0.55);">No matching movies.</div>';
+                        } else {
+                            movies.forEach(function (m) {
+                                var sel = state.selectedItemId === m.ItemId ? ' selected' : '';
+                                var yearTxt = m.Year ? ' (' + m.Year + ')' : '';
+                                var customTag = m.HasCustomizations ? '<span class="jsw-pill jsw-pill-custom">Edited</span>' : '';
+                                html += '<div class="jsw-row' + sel + '" data-item-id="' + escapeHtml(m.ItemId) + '">' +
+                                    '<span class="jsw-row-title" title="' + escapeHtml(m.Name + yearTxt) + '">' + escapeHtml(m.Name + yearTxt) + '</span>' +
+                                    '<span class="jsw-badges">' + customTag + renderCountBadge(m) + '</span>' +
+                                    '</div>';
+                            });
+                        }
+                    }
+                }
+
+                if (typeFilter !== 'movies') {
+                    var seriesArrow = state.collapsedGroups.series ? '&#9654;' : '&#9660;';
+                    html += '<div class="jsw-group-header" data-toggle-group="series">' +
+                        '<span>' + seriesArrow + ' TV Shows (' + filteredSeries.length + ')</span>' +
+                        '</div>';
+                    if (!state.collapsedGroups.series) {
+                        if (filteredSeries.length === 0) {
+                            html += '<div style="padding: 0.6em 0.9em; font-size: 0.88em; color: rgba(255,255,255,0.55);">No matching TV shows.</div>';
+                        } else {
+                            filteredSeries.forEach(function (s) {
+                                var seriesOpen = isFiltering || !!state.expandedSeries[s.SeriesKey];
+                                var sArrow = seriesOpen ? '&#9660;' : '&#9654;';
+                                var yearTxt = s.Year ? ' (' + s.Year + ')' : '';
+                                var sBadge = s.TotalScares > 0
+                                    ? '<span class="jsw-pill jsw-pill-scare">' + s.TotalScares + ' scares</span>'
+                                    : '<span class="jsw-pill">' + s.EpisodeCount + ' eps</span>';
+
+                                html += '<div class="jsw-row" data-toggle-series="' + escapeHtml(s.SeriesKey) + '">' +
+                                    '<span class="jsw-row-title" style="font-weight: 600;">' + sArrow + ' ' + escapeHtml(s.Name + yearTxt) + '</span>' +
+                                    '<span class="jsw-badges">' + sBadge + '</span>' +
+                                    '</div>';
+
+                                if (seriesOpen) {
+                                    s.Seasons.forEach(function (season) {
+                                        var seasonKey = s.SeriesKey + ':S' + season.SeasonNumber;
+                                        var seasonOpen = isFiltering || !!state.expandedSeasons[seasonKey];
+                                        var seArrow = seasonOpen ? '&#9660;' : '&#9654;';
+                                        var seBadge = season.TotalScares > 0
+                                            ? '<span class="jsw-pill jsw-pill-scare">' + season.TotalScares + ' scares</span>'
+                                            : '<span class="jsw-pill">' + season.Episodes.length + ' eps</span>';
+
+                                        html += '<div class="jsw-row jsw-indent-1" data-toggle-season="' + escapeHtml(seasonKey) + '">' +
+                                            '<span class="jsw-row-title">' + seArrow + ' ' + escapeHtml(season.Name) + '</span>' +
+                                            '<span class="jsw-badges">' + seBadge + '</span>' +
+                                            '</div>';
+
+                                        if (seasonOpen) {
+                                            season.Episodes.forEach(function (ep) {
+                                                var epSel = state.selectedItemId === ep.ItemId ? ' selected' : '';
+                                                var epCode = 'S' + String(ep.SeasonNumber || 0).padStart(2, '0') +
+                                                    'E' + String(ep.EpisodeNumber || 0).padStart(2, '0');
+                                                var epLabel = epCode + ' - ' + (ep.Name || 'Episode');
+                                                var customTag = ep.HasCustomizations ? '<span class="jsw-pill jsw-pill-custom">Edited</span>' : '';
+                                                html += '<div class="jsw-row jsw-indent-2' + epSel + '" data-item-id="' + escapeHtml(ep.ItemId) + '">' +
+                                                    '<span class="jsw-row-title" title="' + escapeHtml(epLabel) + '">' + escapeHtml(epLabel) + '</span>' +
+                                                    '<span class="jsw-badges">' + customTag + renderCountBadge(ep) + '</span>' +
+                                                    '</div>';
+                                            });
+                                        }
+                                    });
+                                }
+                            });
+                        }
+                    }
+                }
+
                 container.innerHTML = html;
-            }).catch(function () {
-                container.textContent = 'Could not load libraries.';
-            });
-        }
 
-        document.querySelector('#JumpscareWarningsConfigPage').addEventListener('pageshow', function () {
-            Dashboard.showLoadingMsg();
-            ApiClient.getPluginConfiguration(JumpscareConfig.pluginUniqueId).then(function (config) {
-                document.querySelector('#chkEnableCustomJson').checked = config.EnableCustomJson;
-                document.querySelector('#chkEnableWhenJumpScare').checked = config.EnableWhenJumpScare;
-                document.querySelector('#chkEnableWheresTheJump').checked = config.EnableWheresTheJump;
-                document.querySelector('#chkEnableFfmpegFallback').checked = config.EnableFfmpegFallback;
-
-                document.querySelector('#chkScanOnItemAdded').checked = config.ScanOnItemAdded;
-                document.querySelector('#chkIncludeMovies').checked = config.IncludeMovies;
-                document.querySelector('#chkIncludeEpisodes').checked = config.IncludeEpisodes;
-                document.querySelector('#txtGenreFilterCsv').value = config.GenreFilterCsv || '';
-
-                document.querySelector('#chkGenerateStandaloneSubtitle').checked = config.GenerateStandaloneSubtitle;
-                document.querySelector('#chkGenerateMergedSubtitle').checked = config.GenerateMergedSubtitle;
-                document.querySelector('#chkExtractEmbeddedSubtitles').checked = config.ExtractEmbeddedSubtitlesForMerge;
-                document.querySelector('#txtSubtitleLanguage').value = config.SubtitleLanguage || 'en';
-                document.querySelector('#txtStandaloneTrackTag').value = config.StandaloneTrackTag || 'Jumpscare-Warnings';
-                document.querySelector('#txtMergedTrackTag').value = config.MergedTrackTag || 'Jumpscare-Merged';
-                document.querySelector('#txtLeadTimeSeconds').value = config.LeadTimeSeconds || 5;
-                document.querySelector('#chkUseLiveCountdown').checked = config.UseLiveCountdown;
-                document.querySelector('#chkMajorScaresOnly').checked = config.MajorScaresOnly;
-                document.querySelector('#chkIncludeDescription').checked = config.IncludeDescriptionInWarning;
-                document.querySelector('#chkDistinguishEstimated').checked = config.DistinguishEstimatedWarnings;
-
-                document.querySelector('#selAudioSensitivity').value = config.AudioSensitivity || 'Medium';
-                document.querySelector('#txtAudioCooldownSeconds').value = config.AudioCooldownSeconds || 15;
-                document.querySelector('#txtAudioIgnoreEdgeSeconds').value = config.AudioIgnoreEdgeSeconds || 60;
-                document.querySelector('#txtMaxAudioDetectionsPerHour').value = config.MaxAudioDetectionsPerHour || 18;
-                document.querySelector('#txtFallbackOutputDirectory').value = config.FallbackOutputDirectory || '';
-
-                renderLibraries(config.SelectedLibraryIds || []);
-                loadStats();
-                Dashboard.hideLoadingMsg();
-            });
-        });
-
-        document.querySelector('#JumpscareWarningsConfigForm').addEventListener('submit', function (e) {
-            e.preventDefault();
-            Dashboard.showLoadingMsg();
-            ApiClient.getPluginConfiguration(JumpscareConfig.pluginUniqueId).then(function (config) {
-                config.EnableCustomJson = document.querySelector('#chkEnableCustomJson').checked;
-                config.EnableWhenJumpScare = document.querySelector('#chkEnableWhenJumpScare').checked;
-                config.EnableWheresTheJump = document.querySelector('#chkEnableWheresTheJump').checked;
-                config.EnableFfmpegFallback = document.querySelector('#chkEnableFfmpegFallback').checked;
-
-                config.ScanOnItemAdded = document.querySelector('#chkScanOnItemAdded').checked;
-                config.IncludeMovies = document.querySelector('#chkIncludeMovies').checked;
-                config.IncludeEpisodes = document.querySelector('#chkIncludeEpisodes').checked;
-                config.GenreFilterCsv = document.querySelector('#txtGenreFilterCsv').value.trim();
-
-                var selectedLibs = [];
-                document.querySelectorAll('.chkLibrary:checked').forEach(function (el) {
-                    var id = el.getAttribute('data-lib-id');
-                    if (id) selectedLibs.push(id);
+                container.querySelectorAll('[data-toggle-group]').forEach(function (el) {
+                    el.addEventListener('click', function () {
+                        var grp = el.getAttribute('data-toggle-group');
+                        state.collapsedGroups[grp] = !state.collapsedGroups[grp];
+                        renderCatalog();
+                    });
                 });
-                config.SelectedLibraryIds = selectedLibs;
 
-                config.GenerateStandaloneSubtitle = document.querySelector('#chkGenerateStandaloneSubtitle').checked;
-                config.GenerateMergedSubtitle = document.querySelector('#chkGenerateMergedSubtitle').checked;
-                config.ExtractEmbeddedSubtitlesForMerge = document.querySelector('#chkExtractEmbeddedSubtitles').checked;
-                config.SubtitleLanguage = (document.querySelector('#txtSubtitleLanguage').value || 'en').trim();
-                config.StandaloneTrackTag = (document.querySelector('#txtStandaloneTrackTag').value || 'Jumpscare-Warnings').trim();
-                config.MergedTrackTag = (document.querySelector('#txtMergedTrackTag').value || 'Jumpscare-Merged').trim();
-                config.LeadTimeSeconds = parseInt(document.querySelector('#txtLeadTimeSeconds').value, 10) || 5;
-                config.UseLiveCountdown = document.querySelector('#chkUseLiveCountdown').checked;
-                config.MajorScaresOnly = document.querySelector('#chkMajorScaresOnly').checked;
-                config.IncludeDescriptionInWarning = document.querySelector('#chkIncludeDescription').checked;
-                config.DistinguishEstimatedWarnings = document.querySelector('#chkDistinguishEstimated').checked;
+                container.querySelectorAll('[data-toggle-series]').forEach(function (el) {
+                    el.addEventListener('click', function () {
+                        var key = el.getAttribute('data-toggle-series');
+                        state.expandedSeries[key] = !state.expandedSeries[key];
+                        renderCatalog();
+                    });
+                });
 
-                config.AudioSensitivity = document.querySelector('#selAudioSensitivity').value;
-                config.AudioCooldownSeconds = parseInt(document.querySelector('#txtAudioCooldownSeconds').value, 10) || 15;
-                config.AudioIgnoreEdgeSeconds = parseInt(document.querySelector('#txtAudioIgnoreEdgeSeconds').value, 10) || 60;
-                config.MaxAudioDetectionsPerHour = parseInt(document.querySelector('#txtMaxAudioDetectionsPerHour').value, 10) || 18;
-                config.FallbackOutputDirectory = document.querySelector('#txtFallbackOutputDirectory').value.trim();
+                container.querySelectorAll('[data-toggle-season]').forEach(function (el) {
+                    el.addEventListener('click', function () {
+                        var key = el.getAttribute('data-toggle-season');
+                        state.expandedSeasons[key] = !state.expandedSeasons[key];
+                        renderCatalog();
+                    });
+                });
 
-                ApiClient.updatePluginConfiguration(JumpscareConfig.pluginUniqueId, config).then(function (result) {
-                    Dashboard.processPluginConfigurationUpdateResult(result);
+                container.querySelectorAll('[data-item-id]').forEach(function (el) {
+                    el.addEventListener('click', function () {
+                        var itemId = el.getAttribute('data-item-id');
+                        if (itemId) {
+                            selectItem(itemId);
+                        }
+                    });
+                });
+            }
+
+            function loadCatalog(keepSelection) {
+                var container = page.querySelector('#catalogListContainer');
+                if (!keepSelection) {
+                    container.innerHTML = '<div style="padding: 1em; color: rgba(255,255,255,0.65);">Loading library catalog...</div>';
+                }
+                return ApiClient.getJSON(ApiClient.getUrl('JumpscareWarnings/Catalog')).then(function (data) {
+                    state.catalog = data || { Movies: [], Series: [] };
+                    renderCatalog();
+                }).catch(function () {
+                    container.innerHTML = '<div style="padding: 1em; color: #ff8a80;">Failed to load library catalog. Make sure the plugin finished loading and try refreshing.</div>';
+                });
+            }
+
+            function selectItem(itemId) {
+                state.selectedItemId = itemId;
+                state.dirty = false;
+                renderCatalog();
+
+                var detailBox = page.querySelector('#itemDetailContainer');
+                detailBox.innerHTML = '<div style="padding: 1.5em; color: rgba(255,255,255,0.65);">Loading jumpscares...</div>';
+
+                ApiClient.getJSON(ApiClient.getUrl('JumpscareWarnings/Item/' + encodeURIComponent(itemId))).then(function (detail) {
+                    state.currentDetail = detail;
+                    renderItemDetail();
+                }).catch(function () {
+                    detailBox.innerHTML = '<div style="padding: 1.5em; color: #ff8a80;">Could not load details for this item.</div>';
+                });
+            }
+
+            function markDirty(isDirty) {
+                state.dirty = isDirty;
+                var badge = page.querySelector('#jswDirtyBadge');
+                if (badge) {
+                    badge.textContent = isDirty ? 'Unsaved changes - click Save Changes & Update .srt' : '';
+                }
+            }
+
+            function renderItemDetail() {
+                var detailBox = page.querySelector('#itemDetailContainer');
+                var d = state.currentDetail;
+                if (!d) return;
+
+                var runtimeStr = d.RuntimeMinutes ? (d.RuntimeMinutes + ' min') : 'Unknown runtime';
+                var scannedStr = d.IsScanned && d.ScannedUtc
+                    ? ('Scanned ' + new Date(d.ScannedUtc).toLocaleString())
+                    : 'Not scanned yet';
+                var srtStatus = [];
+                if (d.StandaloneSubtitlePath) srtStatus.push('Standalone .srt');
+                if (d.MergedSubtitlePath) srtStatus.push('Merged .srt');
+                var srtLine = srtStatus.length > 0 ? srtStatus.join(' + ') : 'No warning .srt generated';
+
+                var events = d.Events || [];
+                var enabledCount = events.filter(function (e) { return e.Enabled; }).length;
+
+                var html = '';
+                html += '<div class="jsw-detail-header">' +
+                    '<div>' +
+                    '<h3 style="margin: 0;">' + escapeHtml(d.DisplayName) + '</h3>' +
+                    '<div class="jsw-detail-meta">' +
+                    escapeHtml(runtimeStr) + ' &nbsp;&bull;&nbsp; ' + escapeHtml(scannedStr) + '<br/>' +
+                    '<strong>Primary Source:</strong> <span class="jsw-pill jsw-pill-source">' + escapeHtml(d.PrimarySourceDisplay || 'None') + '</span>' +
+                    ' &nbsp;&bull;&nbsp; <strong>Active Subtitles:</strong> ' + escapeHtml(srtLine) +
+                    '</div>' +
+                    '</div>' +
+                    '<div>' +
+                    '<button id="btnScanSingleItem" type="button" class="jsw-small-btn jsw-small-btn-primary">Scan / Rescan This Item</button>' +
+                    '</div>' +
+                    '</div>';
+
+                if (d.NeedsEventBackfill) {
+                    html += '<div class="jsw-notice">' +
+                        'This item was scanned with an earlier version before individual timestamps were stored. Click <strong>Scan / Rescan This Item</strong> above to load its full jumpscare list.' +
+                        '</div>';
+                }
+
+                html += '<div class="jsw-action-bar">' +
+                    '<button id="btnEnableAllScares" type="button" class="jsw-small-btn">Enable All</button>' +
+                    '<button id="btnDisableAllScares" type="button" class="jsw-small-btn">Disable All</button>' +
+                    '<button id="btnSaveItemEvents" type="button" class="jsw-small-btn jsw-small-btn-primary">Save Changes &amp; Update .srt (' + enabledCount + '/' + events.length + ' enabled)</button>' +
+                    '<span id="jswDirtyBadge" class="jsw-dirty-badge"></span>' +
+                    '</div>';
+
+                if (events.length === 0) {
+                    html += '<div style="padding: 1em; margin-bottom: 1.2em; border-radius: 5px; background: rgba(255,255,255,0.03); color: rgba(255,255,255,0.7);">' +
+                        'No jumpscares recorded for this item yet. Click <strong>Scan / Rescan This Item</strong> above or add a custom jumpscare timestamp below.' +
+                        '</div>';
+                } else {
+                    html += '<div class="jsw-table-wrap"><table class="jsw-table">' +
+                        '<thead><tr>' +
+                        '<th style="width: 46px;">On</th>' +
+                        '<th>Timestamp</th>' +
+                        '<th>Severity</th>' +
+                        '<th>Detected By</th>' +
+                        '<th>Warning Prompt / Trigger</th>' +
+                        '<th style="width: 72px;"></th>' +
+                        '</tr></thead><tbody>';
+
+                    events.forEach(function (ev) {
+                        var rowCls = ev.Enabled ? '' : ' class="jsw-row-disabled"';
+                        var sevPill = ev.Severity === 'Major'
+                            ? '<span class="jsw-pill jsw-pill-major">MAJOR</span>'
+                            : '<span class="jsw-pill jsw-pill-minor">Minor</span>';
+                        var srcCls = ev.IsCustom ? 'jsw-pill jsw-pill-custom' : 'jsw-pill jsw-pill-source';
+                        var srcLabel = ev.SourceDisplay || ev.Source;
+                        if (ev.Source === 'AudioAnalysis' && ev.Confidence) {
+                            srcLabel += ' (' + ev.Confidence + '%)';
+                        }
+                        var descHint = ev.Description
+                            ? '<div class="jsw-desc-hint">DB note: ' + escapeHtml(ev.Description) + '</div>'
+                            : '';
+                        var deleteBtn = ev.IsCustom
+                            ? '<button type="button" class="jsw-small-btn jsw-small-btn-danger btnDeleteCustom" data-event-id="' + escapeHtml(ev.Id) + '">Delete</button>'
+                            : '';
+
+                        html += '<tr' + rowCls + ' data-event-row="' + escapeHtml(ev.Id) + '">' +
+                            '<td><input type="checkbox" class="chkEventEnabled" data-event-id="' + escapeHtml(ev.Id) + '" ' + (ev.Enabled ? 'checked' : '') + ' style="width: 18px; height: 18px; cursor: pointer;" /></td>' +
+                            '<td class="jsw-time-cell">' + escapeHtml(ev.FormattedTime) + '</td>' +
+                            '<td>' + sevPill + '</td>' +
+                            '<td><span class="' + srcCls + '">' + escapeHtml(srcLabel) + '</span></td>' +
+                            '<td>' + descHint + '<input type="text" class="jsw-inline-input txtEventPrompt" data-event-id="' + escapeHtml(ev.Id) + '" value="' + escapeHtml(ev.CustomPrompt || '') + '" placeholder="Optional custom warning prompt..." /></td>' +
+                            '<td>' + deleteBtn + '</td>' +
+                            '</tr>';
+                    });
+
+                    html += '</tbody></table></div>';
+                }
+
+                // Add Custom Jumpscare Trigger Form
+                html += '<div class="jsw-add-card">' +
+                    '<h4 style="margin: 0 0 0.25em 0;">Add Custom Jumpscare Trigger</h4>' +
+                    '<div style="font-size: 0.85em; color: rgba(255,255,255,0.72);">Add your own warning at any timestamp. Your custom prompt will display in the generated <code>.srt</code> countdown and warning banner.</div>' +
+                    '<div class="jsw-add-grid">' +
+                    '<div>' +
+                    '<label for="txtCustomTime">Timestamp</label>' +
+                    '<input id="txtCustomTime" type="text" placeholder="00:42:15 or 42:15" />' +
+                    '</div>' +
+                    '<div>' +
+                    '<label for="selCustomSeverity">Severity</label>' +
+                    '<select id="selCustomSeverity">' +
+                    '<option value="Major" selected>Major</option>' +
+                    '<option value="Minor">Minor</option>' +
+                    '</select>' +
+                    '</div>' +
+                    '<div>' +
+                    '<label for="txtCustomPrompt">Custom Prompt / Trigger Text</label>' +
+                    '<input id="txtCustomPrompt" type="text" placeholder="e.g. Loud bang at basement door!" />' +
+                    '</div>' +
+                    '<div>' +
+                    '<button id="btnAddCustomScare" type="button" class="jsw-small-btn jsw-small-btn-primary" style="width: 100%; padding: 0.58em 0.9em;">+ Add Trigger</button>' +
+                    '</div>' +
+                    '</div>' +
+                    '</div>';
+
+                detailBox.innerHTML = html;
+
+                // Wire up event handlers inside detail pane
+                detailBox.querySelectorAll('.chkEventEnabled').forEach(function (chk) {
+                    chk.addEventListener('change', function () {
+                        var row = chk.closest('tr');
+                        if (row) row.classList.toggle('jsw-row-disabled', !chk.checked);
+                        markDirty(true);
+                    });
+                });
+
+                detailBox.querySelectorAll('.txtEventPrompt').forEach(function (inp) {
+                    inp.addEventListener('input', function () {
+                        markDirty(true);
+                    });
+                });
+
+                var btnEnableAll = detailBox.querySelector('#btnEnableAllScares');
+                if (btnEnableAll) {
+                    btnEnableAll.addEventListener('click', function () {
+                        detailBox.querySelectorAll('.chkEventEnabled').forEach(function (chk) {
+                            chk.checked = true;
+                            var row = chk.closest('tr');
+                            if (row) row.classList.remove('jsw-row-disabled');
+                        });
+                        markDirty(true);
+                    });
+                }
+
+                var btnDisableAll = detailBox.querySelector('#btnDisableAllScares');
+                if (btnDisableAll) {
+                    btnDisableAll.addEventListener('click', function () {
+                        detailBox.querySelectorAll('.chkEventEnabled').forEach(function (chk) {
+                            chk.checked = false;
+                            var row = chk.closest('tr');
+                            if (row) row.classList.add('jsw-row-disabled');
+                        });
+                        markDirty(true);
+                    });
+                }
+
+                var btnSaveEvents = detailBox.querySelector('#btnSaveItemEvents');
+                if (btnSaveEvents) {
+                    btnSaveEvents.addEventListener('click', function () {
+                        var payload = { Events: [] };
+                        detailBox.querySelectorAll('tr[data-event-row]').forEach(function (row) {
+                            var id = row.getAttribute('data-event-row');
+                            var chk = row.querySelector('.chkEventEnabled');
+                            var promptInp = row.querySelector('.txtEventPrompt');
+                            payload.Events.push({
+                                Id: id,
+                                Enabled: chk ? chk.checked : true,
+                                CustomPrompt: promptInp ? promptInp.value : ''
+                            });
+                        });
+
+                        Dashboard.showLoadingMsg();
+                        ajaxJson('PUT', 'JumpscareWarnings/Item/' + encodeURIComponent(d.ItemId) + '/Events', payload)
+                            .then(function (updated) {
+                                state.currentDetail = updated;
+                                markDirty(false);
+                                renderItemDetail();
+                                loadCatalog(true);
+                                Dashboard.hideLoadingMsg();
+                                Dashboard.alert('Saved jumpscare changes and updated .srt subtitles.');
+                            })
+                            .catch(function () {
+                                Dashboard.hideLoadingMsg();
+                                Dashboard.alert('Failed to save jumpscare edits. Check Jellyfin server logs.');
+                            });
+                    });
+                }
+
+                var btnScanSingle = detailBox.querySelector('#btnScanSingleItem');
+                if (btnScanSingle) {
+                    btnScanSingle.addEventListener('click', function () {
+                        Dashboard.showLoadingMsg();
+                        ajaxJson('POST', 'JumpscareWarnings/Item/' + encodeURIComponent(d.ItemId) + '/Scan')
+                            .then(function (updated) {
+                                state.currentDetail = updated;
+                                markDirty(false);
+                                renderItemDetail();
+                                loadCatalog(true);
+                                Dashboard.hideLoadingMsg();
+                            })
+                            .catch(function () {
+                                Dashboard.hideLoadingMsg();
+                                Dashboard.alert('Scan failed for this item. Check Jellyfin server logs.');
+                            });
+                    });
+                }
+
+                detailBox.querySelectorAll('.btnDeleteCustom').forEach(function (btn) {
+                    btn.addEventListener('click', function () {
+                        var evId = btn.getAttribute('data-event-id');
+                        if (!evId) return;
+                        Dashboard.showLoadingMsg();
+                        ajaxJson('DELETE', 'JumpscareWarnings/Item/' + encodeURIComponent(d.ItemId) + '/Custom/' + encodeURIComponent(evId))
+                            .then(function (updated) {
+                                state.currentDetail = updated;
+                                markDirty(false);
+                                renderItemDetail();
+                                loadCatalog(true);
+                                Dashboard.hideLoadingMsg();
+                            })
+                            .catch(function () {
+                                Dashboard.hideLoadingMsg();
+                                Dashboard.alert('Failed to delete custom jumpscare.');
+                            });
+                    });
+                });
+
+                var btnAddCustom = detailBox.querySelector('#btnAddCustomScare');
+                if (btnAddCustom) {
+                    btnAddCustom.addEventListener('click', function () {
+                        var tsVal = (detailBox.querySelector('#txtCustomTime').value || '').trim();
+                        var sevVal = detailBox.querySelector('#selCustomSeverity').value || 'Major';
+                        var promptVal = (detailBox.querySelector('#txtCustomPrompt').value || '').trim();
+                        if (!tsVal) {
+                            Dashboard.alert('Please enter a timestamp (e.g. 00:42:15 or 42:15).');
+                            return;
+                        }
+
+                        Dashboard.showLoadingMsg();
+                        ajaxJson('POST', 'JumpscareWarnings/Item/' + encodeURIComponent(d.ItemId) + '/Custom', {
+                            Timestamp: tsVal,
+                            Severity: sevVal,
+                            CustomPrompt: promptVal
+                        }).then(function (updated) {
+                            state.currentDetail = updated;
+                            markDirty(false);
+                            renderItemDetail();
+                            loadCatalog(true);
+                            Dashboard.hideLoadingMsg();
+                        }).catch(function (err) {
+                            Dashboard.hideLoadingMsg();
+                            var msg = 'Could not add custom jumpscare. Check timestamp format (HH:MM:SS or MM:SS).';
+                            if (err && err.responseJSON && err.responseJSON.message) {
+                                msg = err.responseJSON.message;
+                            }
+                            Dashboard.alert(msg);
+                        });
+                    });
+                }
+            }
+
+            // Wire up catalog toolbar
+            page.querySelector('#txtCatalogSearch').addEventListener('input', renderCatalog);
+            page.querySelector('#selMediaTypeFilter').addEventListener('change', renderCatalog);
+            page.querySelector('#selStatusFilter').addEventListener('change', renderCatalog);
+            page.querySelector('#btnRefreshCatalog').addEventListener('click', function () {
+                loadCatalog(false);
+            });
+
+            // --- Existing Settings Tab Logic ---
+            function loadStats() {
+                var statsBox = page.querySelector('#scanStatsBox');
+                ApiClient.getJSON(ApiClient.getUrl('JumpscareWarnings/Stats')).then(function (stats) {
+                    var lastRun = stats.LastScannedUtc ? new Date(stats.LastScannedUtc).toLocaleString() : 'Never';
+                    statsBox.innerHTML =
+                        '<strong>Cached Items Scanned:</strong> ' + stats.TotalScanned +
+                        ' &nbsp;|&nbsp; <strong>Items With Scares:</strong> ' + stats.TotalWithScares +
+                        ' &nbsp;|&nbsp; <strong>SRT Tracks Generated:</strong> ' + stats.TotalSubtitlesGenerated + '<br/>' +
+                        '<strong>Sources:</strong> WhenJumpScare (' + stats.WhenJumpScareMatches +
+                        '), Where\'s The Jump (' + stats.WheresTheJumpMatches +
+                        '), Custom JSON (' + stats.CustomJsonMatches +
+                        '), FFmpeg Audio (' + stats.AudioFallbackMatches + ')<br/>' +
+                        '<strong>Last Scan Activity:</strong> ' + escapeHtml(lastRun);
+                }).catch(function () {
+                    statsBox.textContent = 'Stats unavailable until the plugin finishes initializing.';
+                });
+            }
+
+            function renderLibraries(selectedIds) {
+                var container = page.querySelector('#libraryCheckboxes');
+                ApiClient.getVirtualFolders().then(function (folders) {
+                    var valid = folders.filter(function (f) {
+                        return !f.CollectionType || f.CollectionType === 'movies' || f.CollectionType === 'tvshows' || f.CollectionType === 'mixed';
+                    });
+                    if (!valid.length) {
+                        container.textContent = 'No movie or TV libraries found.';
+                        return;
+                    }
+                    var html = '';
+                    valid.forEach(function (f) {
+                        var id = f.ItemId || '';
+                        var checked = selectedIds.indexOf(id) !== -1 ? 'checked' : '';
+                        html += '<label class="emby-checkbox-label">' +
+                            '<input type="checkbox" is="emby-checkbox" class="chkLibrary" data-lib-id="' + escapeHtml(id) + '" ' + checked + ' />' +
+                            '<span>' + escapeHtml(f.Name) + ' (' + escapeHtml(f.CollectionType || 'mixed') + ')</span>' +
+                            '</label>';
+                    });
+                    container.innerHTML = html;
+                }).catch(function () {
+                    container.textContent = 'Could not load libraries.';
+                });
+            }
+
+            page.addEventListener('pageshow', function () {
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(PLUGIN_ID).then(function (config) {
+                    page.querySelector('#chkEnableCustomJson').checked = config.EnableCustomJson;
+                    page.querySelector('#chkEnableWhenJumpScare').checked = config.EnableWhenJumpScare;
+                    page.querySelector('#chkEnableWheresTheJump').checked = config.EnableWheresTheJump;
+                    page.querySelector('#chkEnableFfmpegFallback').checked = config.EnableFfmpegFallback;
+
+                    page.querySelector('#chkScanOnItemAdded').checked = config.ScanOnItemAdded;
+                    page.querySelector('#chkIncludeMovies').checked = config.IncludeMovies;
+                    page.querySelector('#chkIncludeEpisodes').checked = config.IncludeEpisodes;
+                    page.querySelector('#txtGenreFilterCsv').value = config.GenreFilterCsv || '';
+
+                    page.querySelector('#chkGenerateStandaloneSubtitle').checked = config.GenerateStandaloneSubtitle;
+                    page.querySelector('#chkGenerateMergedSubtitle').checked = config.GenerateMergedSubtitle;
+                    page.querySelector('#chkExtractEmbeddedSubtitles').checked = config.ExtractEmbeddedSubtitlesForMerge;
+                    page.querySelector('#txtSubtitleLanguage').value = config.SubtitleLanguage || 'en';
+                    page.querySelector('#txtStandaloneTrackTag').value = config.StandaloneTrackTag || 'Jumpscare-Warnings';
+                    page.querySelector('#txtMergedTrackTag').value = config.MergedTrackTag || 'Jumpscare-Merged';
+                    page.querySelector('#txtLeadTimeSeconds').value = config.LeadTimeSeconds || 5;
+                    page.querySelector('#chkUseLiveCountdown').checked = config.UseLiveCountdown;
+                    page.querySelector('#chkMajorScaresOnly').checked = config.MajorScaresOnly;
+                    page.querySelector('#chkIncludeDescription').checked = config.IncludeDescriptionInWarning;
+                    page.querySelector('#chkDistinguishEstimated').checked = config.DistinguishEstimatedWarnings;
+
+                    page.querySelector('#selAudioSensitivity').value = config.AudioSensitivity || 'Medium';
+                    page.querySelector('#txtAudioCooldownSeconds').value = config.AudioCooldownSeconds || 15;
+                    page.querySelector('#txtAudioIgnoreEdgeSeconds').value = config.AudioIgnoreEdgeSeconds || 60;
+                    page.querySelector('#txtMaxAudioDetectionsPerHour').value = config.MaxAudioDetectionsPerHour || 18;
+                    page.querySelector('#txtFallbackOutputDirectory').value = config.FallbackOutputDirectory || '';
+
+                    renderLibraries(config.SelectedLibraryIds || []);
+                    loadStats();
+                    loadCatalog(false);
+                    Dashboard.hideLoadingMsg();
                 });
             });
-            return false;
-        });
 
-        document.querySelector('#btnScanNow').addEventListener('click', function () {
-            Dashboard.showLoadingMsg();
-            ApiClient.ajax({
-                type: 'POST',
-                url: ApiClient.getUrl('JumpscareWarnings/ScanNow')
-            }).then(function () {
-                Dashboard.hideLoadingMsg();
-                Dashboard.alert('Jumpscare library scan started! Check Dashboard -> Scheduled Tasks for progress.');
-            }).catch(function () {
-                Dashboard.hideLoadingMsg();
-                Dashboard.alert('Failed to start scan. Check Jellyfin server logs.');
-            });
-        });
+            page.querySelector('#JumpscareWarningsConfigForm').addEventListener('submit', function (e) {
+                e.preventDefault();
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(PLUGIN_ID).then(function (config) {
+                    config.EnableCustomJson = page.querySelector('#chkEnableCustomJson').checked;
+                    config.EnableWhenJumpScare = page.querySelector('#chkEnableWhenJumpScare').checked;
+                    config.EnableWheresTheJump = page.querySelector('#chkEnableWheresTheJump').checked;
+                    config.EnableFfmpegFallback = page.querySelector('#chkEnableFfmpegFallback').checked;
 
-        document.querySelector('#btnClearCache').addEventListener('click', function () {
-            Dashboard.showLoadingMsg();
-            ApiClient.ajax({
-                type: 'POST',
-                url: ApiClient.getUrl('JumpscareWarnings/ClearCache')
-            }).then(function () {
-                Dashboard.hideLoadingMsg();
-                loadStats();
-                Dashboard.alert('Scan cache cleared. The next scan will re-evaluate all items.');
-            }).catch(function () {
-                Dashboard.hideLoadingMsg();
-                Dashboard.alert('Failed to clear cache.');
+                    config.ScanOnItemAdded = page.querySelector('#chkScanOnItemAdded').checked;
+                    config.IncludeMovies = page.querySelector('#chkIncludeMovies').checked;
+                    config.IncludeEpisodes = page.querySelector('#chkIncludeEpisodes').checked;
+                    config.GenreFilterCsv = page.querySelector('#txtGenreFilterCsv').value.trim();
+
+                    var selectedLibs = [];
+                    page.querySelectorAll('.chkLibrary:checked').forEach(function (el) {
+                        var id = el.getAttribute('data-lib-id');
+                        if (id) selectedLibs.push(id);
+                    });
+                    config.SelectedLibraryIds = selectedLibs;
+
+                    config.GenerateStandaloneSubtitle = page.querySelector('#chkGenerateStandaloneSubtitle').checked;
+                    config.GenerateMergedSubtitle = page.querySelector('#chkGenerateMergedSubtitle').checked;
+                    config.ExtractEmbeddedSubtitlesForMerge = page.querySelector('#chkExtractEmbeddedSubtitles').checked;
+                    config.SubtitleLanguage = (page.querySelector('#txtSubtitleLanguage').value || 'en').trim();
+                    config.StandaloneTrackTag = (page.querySelector('#txtStandaloneTrackTag').value || 'Jumpscare-Warnings').trim();
+                    config.MergedTrackTag = (page.querySelector('#txtMergedTrackTag').value || 'Jumpscare-Merged').trim();
+                    config.LeadTimeSeconds = parseInt(page.querySelector('#txtLeadTimeSeconds').value, 10) || 5;
+                    config.UseLiveCountdown = page.querySelector('#chkUseLiveCountdown').checked;
+                    config.MajorScaresOnly = page.querySelector('#chkMajorScaresOnly').checked;
+                    config.IncludeDescriptionInWarning = page.querySelector('#chkIncludeDescription').checked;
+                    config.DistinguishEstimatedWarnings = page.querySelector('#chkDistinguishEstimated').checked;
+
+                    config.AudioSensitivity = page.querySelector('#selAudioSensitivity').value;
+                    config.AudioCooldownSeconds = parseInt(page.querySelector('#txtAudioCooldownSeconds').value, 10) || 15;
+                    config.AudioIgnoreEdgeSeconds = parseInt(page.querySelector('#txtAudioIgnoreEdgeSeconds').value, 10) || 60;
+                    config.MaxAudioDetectionsPerHour = parseInt(page.querySelector('#txtMaxAudioDetectionsPerHour').value, 10) || 18;
+                    config.FallbackOutputDirectory = page.querySelector('#txtFallbackOutputDirectory').value.trim();
+
+                    ApiClient.updatePluginConfiguration(PLUGIN_ID, config).then(function (result) {
+                        Dashboard.processPluginConfigurationUpdateResult(result);
+                    });
+                });
+                return false;
             });
-        });
+
+            page.querySelector('#btnScanNow').addEventListener('click', function () {
+                Dashboard.showLoadingMsg();
+                ApiClient.ajax({
+                    type: 'POST',
+                    url: ApiClient.getUrl('JumpscareWarnings/ScanNow')
+                }).then(function () {
+                    Dashboard.hideLoadingMsg();
+                    Dashboard.alert('Jumpscare library scan started! Check Dashboard -> Scheduled Tasks for progress.');
+                }).catch(function () {
+                    Dashboard.hideLoadingMsg();
+                    Dashboard.alert('Failed to start scan. Check Jellyfin server logs.');
+                });
+            });
+
+            page.querySelector('#btnClearCache').addEventListener('click', function () {
+                Dashboard.showLoadingMsg();
+                ApiClient.ajax({
+                    type: 'POST',
+                    url: ApiClient.getUrl('JumpscareWarnings/ClearCache')
+                }).then(function () {
+                    Dashboard.hideLoadingMsg();
+                    loadStats();
+                    loadCatalog(false);
+                    Dashboard.alert('Scan cache cleared (your custom triggers and enable/disable edits are preserved).');
+                }).catch(function () {
+                    Dashboard.hideLoadingMsg();
+                    Dashboard.alert('Failed to clear cache.');
+                });
+            });
+        })();
     </script>
 </div>
 </body>

@@ -47,7 +47,7 @@ jobs:
             "timestamp": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")",
             "version": "${VERSION}",
             "status": "Active",
-            "autoUpdate": false
+            "autoUpdate": true
           }
           EOF
           (cd pkg && zip -r "../jellyfin-jumpscare-warnings_${VERSION}.zip" .)

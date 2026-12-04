@@ -15,7 +15,8 @@ public sealed record SubtitleGenerationOutcome(
     string? StandalonePath,
     string? MergedPath,
     bool UsedEmbeddedExtraction,
-    string? Note);
+    string? Note,
+    bool DeletedExistingFiles = false);
 
 /// <summary>
 /// Builds, merges, extracts, and writes Moonfin-compatible UTF-8 .srt warning subtitle tracks.
@@ -60,16 +61,6 @@ public sealed partial class SrtSubtitleService
         PluginConfiguration config,
         CancellationToken cancellationToken)
     {
-        TimeSpan? mediaDuration = item.RunTimeTicks.HasValue
-            ? TimeSpan.FromTicks(item.RunTimeTicks.Value)
-            : null;
-
-        List<SrtCue> warningCues = BuildWarningCues(lookup, config, mediaDuration);
-        if (warningCues.Count == 0)
-        {
-            return new SubtitleGenerationOutcome(null, null, false, "No warning cues matched current filter settings.");
-        }
-
         string mediaPath = item.Path;
         string? mediaDir = Path.GetDirectoryName(mediaPath);
         string baseFileName = Path.GetFileNameWithoutExtension(mediaPath);
@@ -82,6 +73,24 @@ public sealed partial class SrtSubtitleService
         string standaloneTag = SanitizeTag(config.StandaloneTrackTag, "Jumpscare-Warnings");
         string mergedTag = SanitizeTag(config.MergedTrackTag, "Jumpscare-Merged");
 
+        TimeSpan? mediaDuration = item.RunTimeTicks.HasValue
+            ? TimeSpan.FromTicks(item.RunTimeTicks.Value)
+            : null;
+
+        List<SrtCue> warningCues = BuildWarningCues(lookup, config, mediaDuration);
+        if (warningCues.Count == 0)
+        {
+            bool deletedAny = TryDeleteExistingSidecars(mediaDir, config.FallbackOutputDirectory, baseFileName, lang, standaloneTag, mergedTag);
+            return new SubtitleGenerationOutcome(
+                null,
+                null,
+                false,
+                deletedAny
+                    ? "No active jumpscare warnings; removed existing warning SRT files."
+                    : "No warning cues matched current filter settings.",
+                DeletedExistingFiles: deletedAny);
+        }
+
         string targetDir = ResolveWritableOutputDirectory(mediaDir, config.FallbackOutputDirectory, out string? storageNote);
         if (string.IsNullOrWhiteSpace(targetDir))
         {
@@ -91,14 +100,21 @@ public sealed partial class SrtSubtitleService
         string? standalonePath = null;
         string? mergedPath = null;
         bool usedEmbedded = false;
+        bool deletedStale = false;
+
+        string standaloneOutPath = Path.Combine(targetDir, $"{baseFileName}.{lang}.{standaloneTag}.srt");
+        string mergedOutPath = Path.Combine(targetDir, $"{baseFileName}.{lang}.{mergedTag}.srt");
 
         // 1. Standalone warning-only SRT track
         if (config.GenerateStandaloneSubtitle)
         {
-            string outPath = Path.Combine(targetDir, $"{baseFileName}.{lang}.{standaloneTag}.srt");
             string srt = FormatSrt(warningCues);
-            await File.WriteAllTextAsync(outPath, srt, Utf8NoBom, cancellationToken).ConfigureAwait(false);
-            standalonePath = outPath;
+            await File.WriteAllTextAsync(standaloneOutPath, srt, Utf8NoBom, cancellationToken).ConfigureAwait(false);
+            standalonePath = standaloneOutPath;
+        }
+        else
+        {
+            deletedStale |= TryDeleteFile(standaloneOutPath);
         }
 
         // 2. Merged SRT track (existing subtitles + jumpscare warnings)
@@ -123,14 +139,17 @@ public sealed partial class SrtSubtitleService
                 if (dialogueCues.Count > 0)
                 {
                     List<SrtCue> mergedCues = MergeCues(dialogueCues, warningCues);
-                    string outPath = Path.Combine(targetDir, $"{baseFileName}.{lang}.{mergedTag}.srt");
-                    await File.WriteAllTextAsync(outPath, FormatSrt(mergedCues), Utf8NoBom, cancellationToken).ConfigureAwait(false);
-                    mergedPath = outPath;
+                    await File.WriteAllTextAsync(mergedOutPath, FormatSrt(mergedCues), Utf8NoBom, cancellationToken).ConfigureAwait(false);
+                    mergedPath = mergedOutPath;
                 }
             }
         }
+        else
+        {
+            deletedStale |= TryDeleteFile(mergedOutPath);
+        }
 
-        return new SubtitleGenerationOutcome(standalonePath, mergedPath, usedEmbedded, storageNote);
+        return new SubtitleGenerationOutcome(standalonePath, mergedPath, usedEmbedded, storageNote, DeletedExistingFiles: deletedStale);
     }
 
     public static List<SrtCue> BuildWarningCues(
@@ -139,11 +158,14 @@ public sealed partial class SrtSubtitleService
         TimeSpan? mediaDuration)
     {
         int leadSeconds = Math.Clamp(config.LeadTimeSeconds, 2, 15);
-        bool isEstimated = lookup.Source == JumpscareSource.AudioAnalysis;
-        string badge = (isEstimated && config.DistinguishEstimatedWarnings) ? "[~]" : "[!]";
+        bool lookupIsEstimated = lookup.Source == JumpscareSource.AudioAnalysis;
+        string defaultBadge = (lookupIsEstimated && config.DistinguishEstimatedWarnings) ? "[~]" : "[!]";
 
         var filtered = lookup.Events
-            .Where(e => !config.MajorScaresOnly || e.Severity == JumpscareSeverity.Major)
+            .Where(e => e.Enabled)
+            .Where(e => !config.MajorScaresOnly ||
+                        e.Severity == JumpscareSeverity.Major ||
+                        e.Source == JumpscareSource.ManualCustom)
             .OrderBy(e => e.Timestamp)
             .ToList();
 
@@ -164,7 +186,7 @@ public sealed partial class SrtSubtitleService
                 {
                     Start = TimeSpan.FromSeconds(8),
                     End = TimeSpan.FromSeconds(14),
-                    Text = $"{badge} Note: File runtime differs from jumpscare DB (~{Math.Round(diffMinutes)}m); timings may be offset."
+                    Text = $"{defaultBadge} Note: File runtime differs from jumpscare DB (~{Math.Round(diffMinutes)}m); timings may be offset."
                 });
             }
         }
@@ -175,17 +197,27 @@ public sealed partial class SrtSubtitleService
             TimeSpan scareTime = ev.Timestamp;
             if (scareTime < TimeSpan.FromSeconds(1))
             {
-                // Skip bogus 00:00:00 entries unless we can still display a brief cue at start
+                // Skip bogus 00:00:00 entries
                 continue;
             }
+
+            JumpscareSource eventSource = ev.Source != JumpscareSource.None ? ev.Source : lookup.Source;
+            bool isEstimated = eventSource == JumpscareSource.AudioAnalysis;
+            string badge = (isEstimated && config.DistinguishEstimatedWarnings) ? "[~]" : "[!]";
 
             string label = ev.Severity == JumpscareSeverity.Major
                 ? (isEstimated && config.DistinguishEstimatedWarnings ? "MAJOR AUDIO SPIKE / SCARE" : "MAJOR JUMPSCARE")
                 : (isEstimated && config.DistinguishEstimatedWarnings ? "Loud spike / scare" : "Jumpscare");
 
-            string? descLine = config.IncludeDescriptionInWarning && !string.IsNullOrWhiteSpace(ev.Description)
-                ? ev.Description.Trim()
+            string? customPrompt = !string.IsNullOrWhiteSpace(ev.CustomPrompt)
+                ? ev.CustomPrompt.Trim()
                 : null;
+
+            string? descLine = customPrompt is null && config.IncludeDescriptionInWarning && !string.IsNullOrWhiteSpace(ev.Description)
+                ? $"({ev.Description.Trim()})"
+                : null;
+
+            string? extraLine = customPrompt ?? descLine;
 
             TimeSpan windowStart = scareTime - TimeSpan.FromSeconds(leadSeconds);
             if (windowStart < TimeSpan.Zero)
@@ -217,9 +249,9 @@ public sealed partial class SrtSubtitleService
                     }
 
                     string text = $"{badge} {label} in {sec}...";
-                    if (descLine is not null)
+                    if (extraLine is not null)
                     {
-                        text = $"{text}\n({descLine})";
+                        text = $"{text}\n{extraLine}";
                     }
 
                     rawCues.Add(new SrtCue { Start = stepStart, End = stepEnd, Text = text });
@@ -236,11 +268,17 @@ public sealed partial class SrtSubtitleService
                     }
                 }
 
+                string nowText = $"{badge} {label} NOW";
+                if (customPrompt is not null)
+                {
+                    nowText = $"{nowText}\n{customPrompt}";
+                }
+
                 rawCues.Add(new SrtCue
                 {
                     Start = scareTime,
                     End = nowEnd,
-                    Text = $"{badge} {label} NOW"
+                    Text = nowText
                 });
             }
             else
@@ -256,9 +294,9 @@ public sealed partial class SrtSubtitleService
                 }
 
                 string text = $"{badge} {label} coming up!";
-                if (descLine is not null)
+                if (extraLine is not null)
                 {
-                    text = $"{text}\n({descLine})";
+                    text = $"{text}\n{extraLine}";
                 }
 
                 rawCues.Add(new SrtCue
@@ -271,6 +309,49 @@ public sealed partial class SrtSubtitleService
         }
 
         return rawCues;
+    }
+
+    private static bool TryDeleteExistingSidecars(
+        string mediaDir,
+        string fallbackDir,
+        string baseFileName,
+        string lang,
+        string standaloneTag,
+        string mergedTag)
+    {
+        bool deleted = false;
+        string standaloneName = $"{baseFileName}.{lang}.{standaloneTag}.srt";
+        string mergedName = $"{baseFileName}.{lang}.{mergedTag}.srt";
+
+        deleted |= TryDeleteFile(Path.Combine(mediaDir, standaloneName));
+        deleted |= TryDeleteFile(Path.Combine(mediaDir, mergedName));
+
+        if (!string.IsNullOrWhiteSpace(fallbackDir) &&
+            !string.Equals(mediaDir, fallbackDir, StringComparison.OrdinalIgnoreCase))
+        {
+            deleted |= TryDeleteFile(Path.Combine(fallbackDir, standaloneName));
+            deleted |= TryDeleteFile(Path.Combine(fallbackDir, mergedName));
+        }
+
+        return deleted;
+    }
+
+    private static bool TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+                return true;
+            }
+        }
+        catch
+        {
+            // Ignore cleanup failure on read-only paths.
+        }
+
+        return false;
     }
 
     /// <summary>

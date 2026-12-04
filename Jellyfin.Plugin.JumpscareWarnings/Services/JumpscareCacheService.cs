@@ -74,12 +74,24 @@ public sealed class JumpscareCacheService
         }
     }
 
+    public bool TryGetCachedEntry(Guid itemId, out ScanCacheEntry? entry)
+    {
+        return _entries.TryGetValue(itemId, out entry);
+    }
+
     public bool TryGetFreshEntry(Guid itemId, string mediaPath, DateTime mediaLastWriteUtc, out ScanCacheEntry? entry)
     {
         if (_entries.TryGetValue(itemId, out ScanCacheEntry? existing) &&
             string.Equals(existing.MediaPath, mediaPath, StringComparison.Ordinal) &&
             existing.MediaLastWriteUtc == mediaLastWriteUtc)
         {
+            // Legacy v1.0.0.0 entries stored ScareCount without ScannedEvents; allow backfill on rescan
+            if (existing.ScareCount > 0 && !existing.HasStoredEvents)
+            {
+                entry = null;
+                return false;
+            }
+
             // Verify generated files still exist if we previously produced them
             bool standaloneOk = string.IsNullOrWhiteSpace(existing.StandaloneSubtitlePath) || File.Exists(existing.StandaloneSubtitlePath);
             bool mergedOk = string.IsNullOrWhiteSpace(existing.MergedSubtitlePath) || File.Exists(existing.MergedSubtitlePath);

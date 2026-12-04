@@ -12,6 +12,7 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
         serviceCollection.AddSingleton<JumpscareCacheService>();
+        serviceCollection.AddSingleton<JumpscareOverrideService>();
         serviceCollection.AddSingleton<CustomJsonProvider>();
         serviceCollection.AddSingleton<WhenJumpScareProvider>();
         serviceCollection.AddSingleton<WheresTheJumpProvider>();
