@@ -8,6 +8,15 @@
     "owner": "tinyzguitarz-eng",
     "versions": [
       {
+        "version": "1.1.0.0",
+        "targetAbi": "12.0.0.0",
+        "framework": "net10.0",
+        "sourceUrl": "https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases/download/v1.1.0.0/jellyfin-jumpscare-warnings_1.1.0.0.zip",
+        "checksum": "37bdbde758c41c6d54eaedda8a5f2ddf",
+        "changelog": "Added interactive Library & Jumpscare Manager GUI in Jellyfin Dashboard with search, filters, TV Show -> Season -> Episode dropdowns, per-jumpscare detection source display, enable/disable checkboxes, custom warning prompts, and custom timestamp triggers.",
+        "timestamp": "2026-12-04T13:12:53Z"
+      },
+      {
         "version": "1.0.0.0",
         "targetAbi": "12.0.0.0",
         "framework": "net10.0",
