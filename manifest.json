@@ -9,13 +9,22 @@
     "owner": "tinyzguitarz-eng",
     "versions": [
       {
+        "version": "1.2.2.0",
+        "targetAbi": "12.0.0.0",
+        "framework": "net10.0",
+        "sourceUrl": "https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases/download/v1.2.2.0/jellyfin-jumpscare-warnings_1.2.2.0.zip",
+        "checksum": "e099053efe7f3699f6d49e82a1d4b9d9",
+        "changelog": "Added settings to always run FFmpeg alongside API matches, verify API timestamps against local FFmpeg audio signatures (±12s), and either flag timing discrepancies in the Manager GUI or automatically trust FFmpeg timestamps in generated .srt subtitles.",
+        "timestamp": "2026-12-07T12:16:31Z"
+      },
+      {
         "version": "1.2.1.0",
         "targetAbi": "12.0.0.0",
         "framework": "net10.0",
         "sourceUrl": "https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases/download/v1.2.1.0/jellyfin-jumpscare-warnings_1.2.1.0.zip",
         "checksum": "f4a56ae0e552c03badced332cbe4c2cd",
         "changelog": "Major Jumpscares Only now keeps minor scares listed in the Manager GUI as unchecked/disabled by default (matching .srt output), and reveals a conditional 'Ignore and delete minor scares completely' checkbox that ignores minor scares on future scans and deletes existing scanned minor scares.",
-        "timestamp": "2026-12-04T15:35:30Z"
+        "timestamp": "2026-12-04T15:35:36Z"
       },
       {
         "version": "1.2.0.0",
