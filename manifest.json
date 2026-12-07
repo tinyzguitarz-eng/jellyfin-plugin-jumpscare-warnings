@@ -9,6 +9,15 @@
     "owner": "tinyzguitarz-eng",
     "versions": [
       {
+        "version": "1.2.3.0",
+        "targetAbi": "12.0.0.0",
+        "framework": "net10.0",
+        "sourceUrl": "https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases/download/v1.2.3.0/jellyfin-jumpscare-warnings_1.2.3.0.zip",
+        "checksum": "b9e70dca2497e4b8ecd303f9825ac093",
+        "changelog": "Added per-item checkboxes, Select All, and Rescan Selected (with live progress bar & cancel) so you can bulk-rescan any filtered catalog view, plus a per-scare API vs. FFmpeg timestamp dropdown under discrepancy scares that persists in item-overrides.json.",
+        "timestamp": "2026-12-07T12:59:01Z"
+      },
+      {
         "version": "1.2.2.0",
         "targetAbi": "12.0.0.0",
         "framework": "net10.0",
