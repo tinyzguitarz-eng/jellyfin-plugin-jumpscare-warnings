@@ -214,6 +214,45 @@ public sealed class JumpscareScannerService
                 }
             }
 
+            // If an API/JSON provider matched and AlwaysRunFfmpegWithApi or VerifyApiTimestampsWithAudio is enabled,
+            // run a single 16 kHz FFmpeg audio pass to verify API timestamps and/or add distinct audio spikes.
+            if (lookup is not null &&
+                lookup.Source != JumpscareSource.AudioAnalysis &&
+                (config.AlwaysRunFfmpegWithApi || config.VerifyApiTimestampsWithAudio))
+            {
+                List<AudioWindowStats>? audioWindows = await _audioDetector
+                    .GetOrExtractAudioWindowsAsync(item.Path, cancellationToken, item.Id)
+                    .ConfigureAwait(false);
+
+                if (audioWindows is { Count: >= 40 })
+                {
+                    if (config.VerifyApiTimestampsWithAudio && rawScannedEvents.Count > 0)
+                    {
+                        FfmpegAudioDetector.VerifyApiEventsAgainstAudio(rawScannedEvents, audioWindows);
+                    }
+
+                    if (config.AlwaysRunFfmpegWithApi)
+                    {
+                        List<JumpscareEvent> audioSpikes = FfmpegAudioDetector.AnalyzeWindows(
+                            audioWindows,
+                            config.AudioSensitivity,
+                            config.AudioCooldownSeconds,
+                            config.AudioIgnoreEdgeSeconds,
+                            config.MaxAudioDetectionsPerHour);
+
+                        if (deleteMinors)
+                        {
+                            audioSpikes.RemoveAll(e => e.Severity == JumpscareSeverity.Minor);
+                        }
+
+                        FfmpegAudioDetector.MergeSupplementalAudioEvents(
+                            rawScannedEvents,
+                            audioSpikes,
+                            Math.Max(15.0, config.AudioCooldownSeconds * 0.6));
+                    }
+                }
+            }
+
             JumpscareSource primarySource = rawScannedEvents.Count > 0
                 ? (lookup?.Source ?? JumpscareSource.None)
                 : JumpscareSource.None;
@@ -230,7 +269,8 @@ public sealed class JumpscareScannerService
                 tempCache,
                 overrideEntry,
                 config.MajorScaresOnly,
-                config.DeleteMinorScares);
+                config.DeleteMinorScares,
+                config.TrustFfmpegOverApi);
             if (primarySource == JumpscareSource.None && effectiveEvents.Any(e => e.Source == JumpscareSource.ManualCustom))
             {
                 primarySource = JumpscareSource.ManualCustom;
@@ -321,7 +361,7 @@ public sealed class JumpscareScannerService
 
             if (item is Movie movie)
             {
-                (bool isScanned, bool needsBackfill, JumpscareSource primarySource, int totalScares, int enabledScares, bool hasCustom) =
+                (bool isScanned, bool needsBackfill, JumpscareSource primarySource, int totalScares, int enabledScares, int discrepancyCount, bool hasCustom) =
                     SummarizeItemState(movie.Id);
 
                 movies.Add(new CatalogMovieDto
@@ -335,6 +375,7 @@ public sealed class JumpscareScannerService
                     PrimarySourceDisplay = primarySource.ToDisplayName(),
                     TotalScares = totalScares,
                     EnabledScares = enabledScares,
+                    DiscrepancyCount = discrepancyCount,
                     HasCustomizations = hasCustom
                 });
             }
@@ -371,6 +412,7 @@ public sealed class JumpscareScannerService
             int seriesScanned = 0;
             int seriesTotalScares = 0;
             int seriesEnabledScares = 0;
+            int seriesDiscrepancies = 0;
             bool seriesHasCustom = false;
 
             foreach (IGrouping<int, Episode> seasonGroup in seasonGroups)
@@ -382,12 +424,13 @@ public sealed class JumpscareScannerService
                     .OrderBy(e => e.IndexNumber ?? int.MaxValue)
                     .ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase))
                 {
-                    (bool isScanned, bool needsBackfill, JumpscareSource primarySource, int totalScares, int enabledScares, bool hasCustom) =
+                    (bool isScanned, bool needsBackfill, JumpscareSource primarySource, int totalScares, int enabledScares, int discrepancyCount, bool hasCustom) =
                         SummarizeItemState(ep.Id);
 
                     if (isScanned) seriesScanned++;
                     seriesTotalScares += totalScares;
                     seriesEnabledScares += enabledScares;
+                    seriesDiscrepancies += discrepancyCount;
                     seriesHasCustom |= hasCustom;
 
                     episodeDtos.Add(new CatalogEpisodeDto
@@ -402,6 +445,7 @@ public sealed class JumpscareScannerService
                         PrimarySourceDisplay = primarySource.ToDisplayName(),
                         TotalScares = totalScares,
                         EnabledScares = enabledScares,
+                        DiscrepancyCount = discrepancyCount,
                         HasCustomizations = hasCustom
                     });
                 }
@@ -413,6 +457,7 @@ public sealed class JumpscareScannerService
                     EpisodeCount = episodeDtos.Count,
                     TotalScares = episodeDtos.Sum(e => e.TotalScares),
                     EnabledScares = episodeDtos.Sum(e => e.EnabledScares),
+                    DiscrepancyCount = episodeDtos.Sum(e => e.DiscrepancyCount),
                     Episodes = episodeDtos
                 });
             }
@@ -426,6 +471,7 @@ public sealed class JumpscareScannerService
                 ScannedEpisodeCount = seriesScanned,
                 TotalScares = seriesTotalScares,
                 EnabledScares = seriesEnabledScares,
+                DiscrepancyCount = seriesDiscrepancies,
                 HasCustomizations = seriesHasCustom,
                 Seasons = seasons
             });
@@ -549,15 +595,36 @@ public sealed class JumpscareScannerService
                 }
             }
 
+            // If API timestamp verification is enabled and a cached audio profile exists, verify unchecked API events immediately
+            if (config.VerifyApiTimestampsWithAudio &&
+                entry.ScannedEvents.Any(e =>
+                    e.Source != JumpscareSource.AudioAnalysis &&
+                    e.Source != JumpscareSource.ManualCustom &&
+                    e.AudioVerification == AudioVerificationStatus.NotChecked))
+            {
+                List<AudioWindowStats>? cachedProfile = await _audioDetector
+                    .TryLoadCachedProfileAsync(entry.ItemId, DateTime.MinValue, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (cachedProfile is { Count: >= 40 })
+                {
+                    FfmpegAudioDetector.VerifyApiEventsAgainstAudio(entry.ScannedEvents, cachedProfile);
+                    entryChanged = true;
+                }
+            }
+
+            bool hasDiscrepancy = entry.ScannedEvents.Any(e => e.AudioVerification == AudioVerificationStatus.Discrepancy);
+
             ItemOverrideEntry? ov = _overrides.GetOverride(entry.ItemId);
             List<JumpscareEvent> effective = JumpscareOverrideService.MergeEffectiveEvents(
                 entry,
                 ov,
                 config.MajorScaresOnly,
-                config.DeleteMinorScares);
+                config.DeleteMinorScares,
+                config.TrustFfmpegOverApi);
 
             int newEnabled = effective.Count(e => e.Enabled);
-            if (!entryChanged && effective.Count == entry.ScareCount && newEnabled == entry.EnabledScareCount)
+            if (!entryChanged && !hasDiscrepancy && effective.Count == entry.ScareCount && newEnabled == entry.EnabledScareCount)
             {
                 continue;
             }
@@ -665,7 +732,8 @@ public sealed class JumpscareScannerService
                     entry,
                     _overrides.GetOverride(entry.ItemId),
                     config.MajorScaresOnly,
-                    config.DeleteMinorScares);
+                    config.DeleteMinorScares,
+                    config.TrustFfmpegOverApi);
                 entry.ScareCount = effective.Count;
                 entry.EnabledScareCount = effective.Count(e => e.Enabled);
                 return true;
@@ -832,7 +900,8 @@ public sealed class JumpscareScannerService
             cached,
             overrideEntry,
             config.MajorScaresOnly,
-            config.DeleteMinorScares);
+            config.DeleteMinorScares,
+            config.TrustFfmpegOverApi);
         JumpscareSource primarySource = cached?.Source ?? JumpscareSource.None;
         if (primarySource == JumpscareSource.None && effectiveEvents.Any(e => e.Source == JumpscareSource.ManualCustom))
         {
@@ -881,7 +950,7 @@ public sealed class JumpscareScannerService
         await _cache.UpsertAsync(updatedEntry, cancellationToken).ConfigureAwait(false);
     }
 
-    private (bool IsScanned, bool NeedsBackfill, JumpscareSource PrimarySource, int TotalScares, int EnabledScares, bool HasCustomizations)
+    private (bool IsScanned, bool NeedsBackfill, JumpscareSource PrimarySource, int TotalScares, int EnabledScares, int DiscrepancyCount, bool HasCustomizations)
         SummarizeItemState(Guid itemId)
     {
         bool isScanned = _cache.TryGetCachedEntry(itemId, out ScanCacheEntry? cached) && cached is not null;
@@ -890,7 +959,7 @@ public sealed class JumpscareScannerService
 
         if (!isScanned && ov is null)
         {
-            return (false, false, JumpscareSource.None, 0, 0, false);
+            return (false, false, JumpscareSource.None, 0, 0, 0, false);
         }
 
         bool needsBackfill = isScanned && cached!.ScareCount > 0 && !cached.HasStoredEvents;
@@ -898,7 +967,7 @@ public sealed class JumpscareScannerService
         {
             int customCount = ov?.CustomEvents.Count ?? 0;
             int customEnabled = ov?.CustomEvents.Count(e => e.Enabled) ?? 0;
-            return (true, true, cached!.Source, cached.ScareCount + customCount, cached.ScareCount + customEnabled, hasCustom);
+            return (true, true, cached!.Source, cached.ScareCount + customCount, cached.ScareCount + customEnabled, 0, hasCustom);
         }
 
         PluginConfiguration config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
@@ -906,7 +975,8 @@ public sealed class JumpscareScannerService
             cached,
             ov,
             config.MajorScaresOnly,
-            config.DeleteMinorScares);
+            config.DeleteMinorScares,
+            config.TrustFfmpegOverApi);
         JumpscareSource primarySource = cached?.Source ?? JumpscareSource.None;
         if (primarySource == JumpscareSource.None && effective.Any(e => e.Source == JumpscareSource.ManualCustom))
         {
@@ -919,6 +989,7 @@ public sealed class JumpscareScannerService
             primarySource,
             effective.Count,
             effective.Count(e => e.Enabled),
+            effective.Count(e => e.AudioVerification == AudioVerificationStatus.Discrepancy),
             hasCustom);
     }
 
@@ -933,7 +1004,8 @@ public sealed class JumpscareScannerService
             cached,
             ov,
             config.MajorScaresOnly,
-            config.DeleteMinorScares);
+            config.DeleteMinorScares,
+            config.TrustFfmpegOverApi);
         JumpscareSource primarySource = cached?.Source ?? JumpscareSource.None;
         if (primarySource == JumpscareSource.None && effective.Any(e => e.Source == JumpscareSource.ManualCustom))
         {
@@ -962,6 +1034,7 @@ public sealed class JumpscareScannerService
             StandaloneSubtitlePath = cached?.StandaloneSubtitlePath,
             MergedSubtitlePath = cached?.MergedSubtitlePath,
             StatusMessage = cached?.StatusMessage,
+            DiscrepancyCount = effective.Count(e => e.AudioVerification == AudioVerificationStatus.Discrepancy),
             Events = effective.Select(e => new JumpscareEventDto
             {
                 Id = e.Id,
@@ -974,7 +1047,14 @@ public sealed class JumpscareScannerService
                 CustomPrompt = e.CustomPrompt,
                 Confidence = e.Confidence.HasValue ? Math.Round(e.Confidence.Value * 100.0, 0) : null,
                 Enabled = e.Enabled,
-                IsCustom = e.Source == JumpscareSource.ManualCustom
+                IsCustom = e.Source == JumpscareSource.ManualCustom,
+                AudioVerification = e.AudioVerification.ToString(),
+                ApiFormattedTime = e.ApiOriginalTimestamp.HasValue ? TitleNormalizer.FormatTimestamp(e.ApiOriginalTimestamp.Value) : null,
+                AudioFormattedTime = e.AudioMatchedTimestamp.HasValue ? TitleNormalizer.FormatTimestamp(e.AudioMatchedTimestamp.Value) : null,
+                AudioOffsetSeconds = e.AudioOffsetSeconds,
+                UsingFfmpegTimestamp = config.TrustFfmpegOverApi &&
+                                       e.AudioVerification == AudioVerificationStatus.Discrepancy &&
+                                       e.AudioMatchedTimestamp.HasValue
             }).ToList()
         };
     }

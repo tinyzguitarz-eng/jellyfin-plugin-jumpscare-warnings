@@ -545,4 +545,105 @@ public sealed class OverrideAndTimestampTests
         Assert.Equal(majorId, minorsDeleted[0].Id);
         Assert.Equal("custom:1", minorsDeleted[1].Id);
     }
+
+    [Fact]
+    public void VerifyApiEventsAgainstAudio_FlagsLateAudioSpikeVerifiesExactMatchAndIgnoresSilentScare()
+    {
+        // Build 12-minute synthetic audio timeline (4 windows/sec = 2880 windows)
+        var windows = new List<AudioWindowStats>(2880);
+        for (int i = 0; i < 2880; i++)
+        {
+            double sec = i * FfmpegAudioDetector.WindowDurationSeconds;
+            double rms = -42.0;
+            double peak = -34.0;
+            double low = -46.0;
+            double high = -48.0;
+
+            // Event 1: exact match at 120.25s (API says 120.0s -> within 1.5s tolerance)
+            if (sec >= 120.25 && sec < 121.25)
+            {
+                rms = -9.0; peak = -2.0; low = -12.0; high = -14.0;
+            }
+            // Event 2: API says 300.0s, actual audio blast hits 3.0s later at 303.0s!
+            else if (sec >= 303.0 && sec < 304.25)
+            {
+                rms = -8.0; peak = -1.5; low = -10.0; high = -12.0;
+            }
+            // Event 3 at 480.0s: silent visual-only scare (no audio spike anywhere nearby)
+
+            windows.Add(new AudioWindowStats
+            {
+                StartSeconds = sec,
+                DurationSeconds = FfmpegAudioDetector.WindowDurationSeconds,
+                RmsDbfs = rms,
+                PeakDbfs = peak,
+                LowBandDbfs = low,
+                HighBandDbfs = high
+            });
+        }
+
+        var apiEvents = new List<JumpscareEvent>
+        {
+            new() { Id = "scan:WhenJumpScare:120", Timestamp = TimeSpan.FromSeconds(120), Source = JumpscareSource.WhenJumpScare, Severity = JumpscareSeverity.Major },
+            new() { Id = "scan:WhenJumpScare:300", Timestamp = TimeSpan.FromSeconds(300), Source = JumpscareSource.WhenJumpScare, Severity = JumpscareSeverity.Major },
+            new() { Id = "scan:WhenJumpScare:480", Timestamp = TimeSpan.FromSeconds(480), Source = JumpscareSource.WhenJumpScare, Severity = JumpscareSeverity.Minor }
+        };
+
+        FfmpegAudioDetector.VerifyApiEventsAgainstAudio(apiEvents, windows);
+
+        Assert.Equal(AudioVerificationStatus.VerifiedMatch, apiEvents[0].AudioVerification);
+        Assert.Equal(AudioVerificationStatus.Discrepancy, apiEvents[1].AudioVerification);
+        Assert.Equal(TimeSpan.FromSeconds(300), apiEvents[1].ApiOriginalTimestamp);
+        Assert.Equal(TimeSpan.FromSeconds(303), apiEvents[1].AudioMatchedTimestamp);
+        Assert.Equal(3.0, apiEvents[1].AudioOffsetSeconds);
+        Assert.Equal(AudioVerificationStatus.NoAudioSpike, apiEvents[2].AudioVerification);
+
+        // Verify MergeEffectiveEvents respects trustFfmpegOverApi false vs true with stable event Id
+        var cacheEntry = new ScanCacheEntry { Source = JumpscareSource.WhenJumpScare, HasStoredEvents = true, ScannedEvents = apiEvents };
+
+        List<JumpscareEvent> keepApi = JumpscareOverrideService.MergeEffectiveEvents(cacheEntry, null, trustFfmpegOverApi: false);
+        Assert.Equal(TimeSpan.FromSeconds(300), keepApi[1].Timestamp);
+        Assert.Equal("scan:WhenJumpScare:300", keepApi[1].Id);
+
+        List<JumpscareEvent> trustFfmpeg = JumpscareOverrideService.MergeEffectiveEvents(cacheEntry, null, trustFfmpegOverApi: true);
+        Assert.Equal(TimeSpan.FromSeconds(303), trustFfmpeg[1].Timestamp);
+        Assert.Equal("scan:WhenJumpScare:300", trustFfmpeg[1].Id);
+
+        // Verify SRT uses the 303s FFmpeg timestamp when trusted
+        List<SrtCue> cues = SrtSubtitleService.BuildWarningCues(
+            new JumpscareLookupResult { Source = JumpscareSource.WhenJumpScare, Events = trustFfmpeg },
+            new PluginConfiguration { LeadTimeSeconds = 5, UseLiveCountdown = true },
+            TimeSpan.FromMinutes(12));
+        Assert.Contains(cues, c => c.Start == TimeSpan.FromSeconds(303) && c.Text.Contains("NOW"));
+    }
+
+    [Fact]
+    public void MergeSupplementalAudioEvents_AddsDistinctSpikesWithoutDuplicatingApiEvents()
+    {
+        var apiEvents = new List<JumpscareEvent>
+        {
+            new()
+            {
+                Id = "scan:WhenJumpScare:300",
+                Timestamp = TimeSpan.FromSeconds(300),
+                ApiOriginalTimestamp = TimeSpan.FromSeconds(300),
+                AudioMatchedTimestamp = TimeSpan.FromSeconds(303),
+                Source = JumpscareSource.WhenJumpScare,
+                Severity = JumpscareSeverity.Major
+            }
+        };
+
+        var audioEvents = new List<JumpscareEvent>
+        {
+            new() { Timestamp = TimeSpan.FromSeconds(303), Source = JumpscareSource.AudioAnalysis, Severity = JumpscareSeverity.Major },
+            new() { Timestamp = TimeSpan.FromSeconds(600), Source = JumpscareSource.AudioAnalysis, Severity = JumpscareSeverity.Major }
+        };
+
+        FfmpegAudioDetector.MergeSupplementalAudioEvents(apiEvents, audioEvents, minSeparationSeconds: 15.0);
+
+        Assert.Equal(2, apiEvents.Count);
+        Assert.Equal(JumpscareSource.WhenJumpScare, apiEvents[0].Source);
+        Assert.Equal(JumpscareSource.AudioAnalysis, apiEvents[1].Source);
+        Assert.Equal(TimeSpan.FromSeconds(600), apiEvents[1].Timestamp);
+    }
 }

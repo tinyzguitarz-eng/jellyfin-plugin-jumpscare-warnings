@@ -39,6 +39,14 @@ public enum AudioSensitivity
     High = 2
 }
 
+public enum AudioVerificationStatus
+{
+    NotChecked = 0,
+    VerifiedMatch = 1,
+    Discrepancy = 2,
+    NoAudioSpike = 3
+}
+
 public sealed class JumpscareEvent
 {
     public string Id { get; set; } = string.Empty;
@@ -62,6 +70,15 @@ public sealed class JumpscareEvent
 
     public double? Confidence { get; set; }
 
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public AudioVerificationStatus AudioVerification { get; set; } = AudioVerificationStatus.NotChecked;
+
+    public TimeSpan? ApiOriginalTimestamp { get; set; }
+
+    public TimeSpan? AudioMatchedTimestamp { get; set; }
+
+    public double? AudioOffsetSeconds { get; set; }
+
     public static string CreateScannedId(JumpscareSource source, TimeSpan timestamp)
     {
         return $"scan:{source}:{(long)Math.Round(timestamp.TotalSeconds)}";
@@ -79,7 +96,11 @@ public sealed class JumpscareEvent
             IsExplicitlyEnabled = IsExplicitlyEnabled,
             Description = Description,
             CustomPrompt = CustomPrompt,
-            Confidence = Confidence
+            Confidence = Confidence,
+            AudioVerification = AudioVerification,
+            ApiOriginalTimestamp = ApiOriginalTimestamp,
+            AudioMatchedTimestamp = AudioMatchedTimestamp,
+            AudioOffsetSeconds = AudioOffsetSeconds
         };
     }
 }

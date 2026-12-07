@@ -162,6 +162,15 @@
             background: rgba(255, 255, 255, 0.08);
             color: rgba(255, 255, 255, 0.55);
         }
+        #JumpscareWarningsConfigPage .jsw-pill-warn {
+            background: rgba(255, 152, 0, 0.28);
+            color: #ffcc80;
+            border: 1px solid rgba(255, 152, 0, 0.45);
+        }
+        #JumpscareWarningsConfigPage .jsw-pill-ok {
+            background: rgba(46, 204, 113, 0.2);
+            color: #80e2a7;
+        }
         #JumpscareWarningsConfigPage .jsw-detail-body {
             padding: 1.1em;
         }
@@ -343,6 +352,7 @@
                         <option value="no_scares">No Jumpscares Found (0)</option>
                         <option value="unscanned">Unscanned Items</option>
                         <option value="customized">Customized / Manual Edits</option>
+                        <option value="discrepancy">Has Audio Discrepancy</option>
                         <option value="src_WhenJumpScare">Source: WhenJumpScare.com</option>
                         <option value="src_WheresTheJump">Source: Where's The Jump?</option>
                         <option value="src_AudioAnalysis">Source: FFmpeg Audio</option>
@@ -423,6 +433,27 @@
                                 <span>Enable Local FFmpeg Audio-Spike Fallback</span>
                             </label>
                             <div class="fieldDescription">Uses Jellyfin's built-in FFmpeg to detect sudden quiet-to-loud audio spikes on unlisted movies and TV episodes (100% local, no internet required).</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="chkAlwaysRunFfmpegWithApi" type="checkbox" is="emby-checkbox" />
+                                <span>Always run FFmpeg audio scan even when API scares are found</span>
+                            </label>
+                            <div class="fieldDescription">Runs FFmpeg alongside WhenJumpScare / Where's The Jump matches to catch additional unlisted audio spikes and cache the 16 kHz audio profile.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="chkVerifyApiWithAudio" type="checkbox" is="emby-checkbox" />
+                                <span>Verify API timestamps against local FFmpeg audio signature</span>
+                            </label>
+                            <div class="fieldDescription">Cross-checks each API jumpscare timestamp against your file's actual audio waveform (&plusmn;12s) to detect release/cut timing offsets.</div>
+                        </div>
+                        <div id="trustFfmpegContainer" class="checkboxContainer checkboxContainer-withDescription jsw-hidden" style="margin-left: 2em; margin-top: 0.25em;">
+                            <label class="emby-checkbox-label">
+                                <input id="chkTrustFfmpegOverApi" type="checkbox" is="emby-checkbox" />
+                                <span>Trust FFmpeg timestamp over API when timestamps don't match</span>
+                            </label>
+                            <div class="fieldDescription">When checked, mismatched API timestamps (&gt;1.5s off) automatically use the local FFmpeg audio spike timestamp. When unchecked, keeps the API timestamp and flags the discrepancy in the Manager GUI.</div>
                         </div>
                     </div>
 
@@ -656,6 +687,7 @@
                 if (statusFilter === 'no_scares') return item.IsScanned && item.TotalScares === 0;
                 if (statusFilter === 'unscanned') return !item.IsScanned;
                 if (statusFilter === 'customized') return !!item.HasCustomizations;
+                if (statusFilter === 'discrepancy') return (item.DiscrepancyCount || 0) > 0;
                 if (statusFilter.indexOf('src_') === 0) {
                     var targetSrc = statusFilter.substring(4);
                     return item.PrimarySource === targetSrc;
@@ -742,9 +774,10 @@
                                 var sel = state.selectedItemId === m.ItemId ? ' selected' : '';
                                 var yearTxt = m.Year ? ' (' + m.Year + ')' : '';
                                 var customTag = m.HasCustomizations ? '<span class="jsw-pill jsw-pill-custom">Edited</span>' : '';
+                                var discTag = (m.DiscrepancyCount || 0) > 0 ? '<span class="jsw-pill jsw-pill-warn">' + m.DiscrepancyCount + ' offset</span>' : '';
                                 html += '<div class="jsw-row' + sel + '" data-item-id="' + escapeHtml(m.ItemId) + '">' +
                                     '<span class="jsw-row-title" title="' + escapeHtml(m.Name + yearTxt) + '">' + escapeHtml(m.Name + yearTxt) + '</span>' +
-                                    '<span class="jsw-badges">' + customTag + renderCountBadge(m) + '</span>' +
+                                    '<span class="jsw-badges">' + discTag + customTag + renderCountBadge(m) + '</span>' +
                                     '</div>';
                             });
                         }
@@ -794,9 +827,10 @@
                                                     'E' + String(ep.EpisodeNumber || 0).padStart(2, '0');
                                                 var epLabel = epCode + ' - ' + (ep.Name || 'Episode');
                                                 var customTag = ep.HasCustomizations ? '<span class="jsw-pill jsw-pill-custom">Edited</span>' : '';
+                                                var discTag = (ep.DiscrepancyCount || 0) > 0 ? '<span class="jsw-pill jsw-pill-warn">' + ep.DiscrepancyCount + ' offset</span>' : '';
                                                 html += '<div class="jsw-row jsw-indent-2' + epSel + '" data-item-id="' + escapeHtml(ep.ItemId) + '">' +
                                                     '<span class="jsw-row-title" title="' + escapeHtml(epLabel) + '">' + escapeHtml(epLabel) + '</span>' +
-                                                    '<span class="jsw-badges">' + customTag + renderCountBadge(ep) + '</span>' +
+                                                    '<span class="jsw-badges">' + discTag + customTag + renderCountBadge(ep) + '</span>' +
                                                     '</div>';
                                             });
                                         }
@@ -950,6 +984,18 @@
                         if (ev.Source === 'AudioAnalysis' && ev.Confidence) {
                             srcLabel += ' (' + ev.Confidence + '%)';
                         }
+                        var verifyHtml = '';
+                        if (ev.AudioVerification === 'Discrepancy') {
+                            var offNum = typeof ev.AudioOffsetSeconds === 'number' ? ev.AudioOffsetSeconds : 0;
+                            var offStr = (offNum >= 0 ? '+' : '') + offNum.toFixed(1) + 's';
+                            if (ev.UsingFfmpegTimestamp) {
+                                verifyHtml = '<div style="margin-top: 4px;"><span class="jsw-pill jsw-pill-ok">Using FFmpeg (' + escapeHtml(offStr) + ' vs API ' + escapeHtml(ev.ApiFormattedTime || '') + ')</span></div>';
+                            } else {
+                                verifyHtml = '<div style="margin-top: 4px;"><span class="jsw-pill jsw-pill-warn">Audio mismatch: FFmpeg at ' + escapeHtml(ev.AudioFormattedTime || '') + ' (' + escapeHtml(offStr) + ')</span></div>';
+                            }
+                        } else if (ev.AudioVerification === 'VerifiedMatch') {
+                            verifyHtml = '<div style="margin-top: 4px;"><span class="jsw-pill jsw-pill-ok">Audio matched</span></div>';
+                        }
                         var descHint = ev.Description
                             ? '<div class="jsw-desc-hint">DB note: ' + escapeHtml(ev.Description) + '</div>'
                             : '';
@@ -961,7 +1007,7 @@
                             '<td><input type="checkbox" class="chkEventEnabled" data-event-id="' + escapeHtml(ev.Id) + '" ' + (ev.Enabled ? 'checked' : '') + ' style="width: 18px; height: 18px; cursor: pointer;" /></td>' +
                             '<td class="jsw-time-cell">' + escapeHtml(ev.FormattedTime) + '</td>' +
                             '<td>' + sevPill + '</td>' +
-                            '<td><span class="' + srcCls + '">' + escapeHtml(srcLabel) + '</span></td>' +
+                            '<td><span class="' + srcCls + '">' + escapeHtml(srcLabel) + '</span>' + verifyHtml + '</td>' +
                             '<td>' + descHint + '<input type="text" class="jsw-inline-input txtEventPrompt" data-event-id="' + escapeHtml(ev.Id) + '" value="' + escapeHtml(ev.CustomPrompt || '') + '" placeholder="Optional custom warning prompt..." /></td>' +
                             '<td>' + deleteBtn + '</td>' +
                             '</tr>';
@@ -1204,7 +1250,18 @@
                 }
             }
 
+            function syncTrustFfmpegVisibility() {
+                var verifyOn = page.querySelector('#chkVerifyApiWithAudio').checked;
+                var container = page.querySelector('#trustFfmpegContainer');
+                var trustChk = page.querySelector('#chkTrustFfmpegOverApi');
+                container.classList.toggle('jsw-hidden', !verifyOn);
+                if (!verifyOn) {
+                    trustChk.checked = false;
+                }
+            }
+
             page.querySelector('#chkMajorScaresOnly').addEventListener('change', syncDeleteMinorVisibility);
+            page.querySelector('#chkVerifyApiWithAudio').addEventListener('change', syncTrustFfmpegVisibility);
 
             page.addEventListener('pageshow', function () {
                 Dashboard.showLoadingMsg();
@@ -1213,6 +1270,10 @@
                     page.querySelector('#chkEnableWhenJumpScare').checked = config.EnableWhenJumpScare;
                     page.querySelector('#chkEnableWheresTheJump').checked = config.EnableWheresTheJump;
                     page.querySelector('#chkEnableFfmpegFallback').checked = config.EnableFfmpegFallback;
+                    page.querySelector('#chkAlwaysRunFfmpegWithApi').checked = !!config.AlwaysRunFfmpegWithApi;
+                    page.querySelector('#chkVerifyApiWithAudio').checked = !!config.VerifyApiTimestampsWithAudio;
+                    page.querySelector('#chkTrustFfmpegOverApi').checked = !!(config.VerifyApiTimestampsWithAudio && config.TrustFfmpegOverApi);
+                    syncTrustFfmpegVisibility();
 
                     page.querySelector('#chkScanOnItemAdded').checked = config.ScanOnItemAdded;
                     page.querySelector('#chkIncludeMovies').checked = config.IncludeMovies;
@@ -1254,6 +1315,9 @@
                     config.EnableWhenJumpScare = page.querySelector('#chkEnableWhenJumpScare').checked;
                     config.EnableWheresTheJump = page.querySelector('#chkEnableWheresTheJump').checked;
                     config.EnableFfmpegFallback = page.querySelector('#chkEnableFfmpegFallback').checked;
+                    config.AlwaysRunFfmpegWithApi = page.querySelector('#chkAlwaysRunFfmpegWithApi').checked;
+                    config.VerifyApiTimestampsWithAudio = page.querySelector('#chkVerifyApiWithAudio').checked;
+                    config.TrustFfmpegOverApi = config.VerifyApiTimestampsWithAudio && page.querySelector('#chkTrustFfmpegOverApi').checked;
 
                     config.ScanOnItemAdded = page.querySelector('#chkScanOnItemAdded').checked;
                     config.IncludeMovies = page.querySelector('#chkIncludeMovies').checked;

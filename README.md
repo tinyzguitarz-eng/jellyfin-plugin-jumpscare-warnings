@@ -52,8 +52,8 @@ For Jellyfin (and Moonfin) to automatically discover the generated `.srt` sideca
 
 ## Manual Drop-In Install (Alternative)
 
-1. Download `jellyfin-jumpscare-warnings_1.2.1.0.zip` from [Releases](https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases).
-2. Extract `Jellyfin.Plugin.JumpscareWarnings.dll`, `thumb.png`, and `meta.json` into `<jellyfin-config>/plugins/JumpscareWarnings_1.2.1.0/`.
+1. Download `jellyfin-jumpscare-warnings_1.2.2.0.zip` from [Releases](https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases).
+2. Extract `Jellyfin.Plugin.JumpscareWarnings.dll`, `thumb.png`, and `meta.json` into `<jellyfin-config>/plugins/JumpscareWarnings_1.2.2.0/`.
 3. Set ownership (`chown -R 568:568 ...` on TrueNAS) and restart Jellyfin.
 
 ---
@@ -61,6 +61,10 @@ For Jellyfin (and Moonfin) to automatically discover the generated `.srt` sideca
 ## Patch Notes
 
 Full history is maintained in [PATCH_NOTES.md](PATCH_NOTES.md).
+
+### v1.2.2.0 (2026-12-07)
+* **Always-Run FFmpeg Alongside API Matches:** New setting to run FFmpeg audio detection even on API-matched movies to catch extra unlisted scares and cache audio profiles.
+* **API-vs-Audio Timestamp Verification & Trust-FFmpeg Setting:** New setting cross-checks API timestamps against local audio signatures (`±12s`) to detect timing offsets (`> 1.5s`). Choose between flagging discrepancies in the Manager GUI (with a new **Has Audio Discrepancy** filter) or automatically trusting the FFmpeg audio timestamp in generated `.srt` subtitles.
 
 ### v1.2.1.0 (2026-12-04)
 * **Major-Only GUI Checkbox Sync:** Checking **Major Jumpscares Only** now keeps minor scares listed in the Manager GUI but unchecks/disables them by default so the GUI matches your `.srt` subtitles (you can still manually re-enable individual minor scares).

@@ -34,9 +34,8 @@ public sealed class FfmpegAudioDetector
         _logger = logger;
     }
 
-    public async Task<JumpscareLookupResult?> DetectAsync(
+    public async Task<List<AudioWindowStats>?> GetOrExtractAudioWindowsAsync(
         string mediaPath,
-        PluginConfiguration config,
         CancellationToken cancellationToken,
         Guid? itemId = null)
     {
@@ -65,6 +64,21 @@ public sealed class FfmpegAudioDetector
             {
                 await SaveCachedProfileAsync(itemId.Value, mediaLastWriteUtc, windows, cancellationToken).ConfigureAwait(false);
             }
+        }
+
+        return windows;
+    }
+
+    public async Task<JumpscareLookupResult?> DetectAsync(
+        string mediaPath,
+        PluginConfiguration config,
+        CancellationToken cancellationToken,
+        Guid? itemId = null)
+    {
+        List<AudioWindowStats>? windows = await GetOrExtractAudioWindowsAsync(mediaPath, cancellationToken, itemId).ConfigureAwait(false);
+        if (windows is null || windows.Count < 40)
+        {
+            return null;
         }
 
         List<JumpscareEvent> detected = AnalyzeWindows(
@@ -679,6 +693,206 @@ public sealed class FfmpegAudioDetector
             })
             .OrderBy(e => e.Timestamp)
             .ToList();
+    }
+
+    /// <summary>
+    /// Cross-checks API/database jumpscare timestamps against local 16 kHz audio window statistics (±12s).
+    /// Flags a Discrepancy whenever the strongest local audio shock onset is &gt; 1.5s away from the API timestamp.
+    /// Silent/visual-only scares with no meaningful audio transient are marked NoAudioSpike (no false shift).
+    /// </summary>
+    public static void VerifyApiEventsAgainstAudio(
+        IReadOnlyList<JumpscareEvent> apiEvents,
+        IReadOnlyList<AudioWindowStats> windows)
+    {
+        const double SearchRadiusSec = 12.0;
+        const double MatchToleranceSec = 1.5;
+
+        if (windows.Count < 40 || apiEvents.Count == 0)
+        {
+            return;
+        }
+
+        var activeRms = windows
+            .Where(w => w.RmsDbfs > -65.0)
+            .Select(w => w.RmsDbfs)
+            .OrderBy(v => v)
+            .ToList();
+
+        if (activeRms.Count < 20)
+        {
+            return;
+        }
+
+        double p50Rms = Percentile(activeRms, 0.50);
+        List<JumpscareEvent> globalSpikes = AnalyzeWindows(
+            windows,
+            AudioSensitivity.High,
+            cooldownSeconds: 8,
+            ignoreEdgeSeconds: 10,
+            maxDetectionsPerHour: 45);
+
+        var ordered = apiEvents
+            .Where(e => e.Source != JumpscareSource.AudioAnalysis && e.Source != JumpscareSource.ManualCustom)
+            .OrderBy(e => (e.ApiOriginalTimestamp ?? e.Timestamp).TotalSeconds)
+            .ToList();
+
+        var localPreScratch = new List<double>(16);
+
+        for (int k = 0; k < ordered.Count; k++)
+        {
+            JumpscareEvent ev = ordered[k];
+            TimeSpan baseApiTs = ev.ApiOriginalTimestamp ?? ev.Timestamp;
+            ev.ApiOriginalTimestamp = baseApiTs;
+            double apiSec = baseApiTs.TotalSeconds;
+
+            double minSec = Math.Max(0.5, apiSec - SearchRadiusSec);
+            double maxSec = apiSec + SearchRadiusSec;
+            if (k > 0)
+            {
+                double prevApiSec = (ordered[k - 1].ApiOriginalTimestamp ?? ordered[k - 1].Timestamp).TotalSeconds;
+                minSec = Math.Max(minSec, ((prevApiSec + apiSec) * 0.5) + 0.25);
+            }
+
+            if (k + 1 < ordered.Count)
+            {
+                double nextApiSec = (ordered[k + 1].ApiOriginalTimestamp ?? ordered[k + 1].Timestamp).TotalSeconds;
+                maxSec = Math.Min(maxSec, ((apiSec + nextApiSec) * 0.5) - 0.25);
+            }
+
+            double bestNearScore = 0;
+            double bestNearTime = apiSec;
+            double bestAnyScore = 0;
+            double bestAnyTime = apiSec;
+
+            double minRmsFloor = Math.Max(p50Rms + 6.0, -28.0);
+
+            for (int i = 16; i < windows.Count - 1; i++)
+            {
+                double sec = windows[i].StartSeconds;
+                if (sec < minSec)
+                {
+                    continue;
+                }
+
+                if (sec > maxSec)
+                {
+                    break;
+                }
+
+                AudioWindowStats w = windows[i];
+                if (w.RmsDbfs < minRmsFloor || w.PeakDbfs < -16.0)
+                {
+                    continue;
+                }
+
+                localPreScratch.Clear();
+                for (int j = i - 16; j <= i - 3; j++)
+                {
+                    localPreScratch.Add(windows[j].RmsDbfs);
+                }
+
+                localPreScratch.Sort();
+                double localPreMedian = Percentile(localPreScratch, 0.50);
+                double jumpDb = w.RmsDbfs - localPreMedian;
+                double immOnset = w.RmsDbfs - Math.Min(windows[i - 1].RmsDbfs, windows[i - 2].RmsDbfs);
+
+                if (jumpDb < 8.5 || immOnset < 6.0)
+                {
+                    continue;
+                }
+
+                // Prefer onset start window when the preceding window already began the blast
+                double onsetSec = sec;
+                if (i > 1 &&
+                    (windows[i - 1].RmsDbfs - localPreMedian) >= (jumpDb * 0.6) &&
+                    windows[i - 1].PeakDbfs >= -16.0 &&
+                    (windows[i - 1].RmsDbfs - windows[i - 2].RmsDbfs) >= 5.0)
+                {
+                    onsetSec = windows[i - 1].StartSeconds;
+                }
+
+                double score = jumpDb + (0.7 * immOnset) + Math.Max(0, w.PeakDbfs + 16.0);
+                if (globalSpikes.Any(s => Math.Abs(s.Timestamp.TotalSeconds - onsetSec) <= 0.75))
+                {
+                    score += 5.0;
+                }
+
+                if (score > bestAnyScore)
+                {
+                    bestAnyScore = score;
+                    bestAnyTime = onsetSec;
+                }
+
+                if (Math.Abs(onsetSec - apiSec) <= MatchToleranceSec && score > bestNearScore)
+                {
+                    bestNearScore = score;
+                    bestNearTime = onsetSec;
+                }
+            }
+
+            if (bestAnyScore <= 0)
+            {
+                ev.AudioVerification = AudioVerificationStatus.NoAudioSpike;
+                ev.AudioMatchedTimestamp = null;
+                ev.AudioOffsetSeconds = null;
+            }
+            else if (bestNearScore > 0 &&
+                     (Math.Abs(bestAnyTime - apiSec) <= MatchToleranceSec || bestAnyScore < bestNearScore + 4.5))
+            {
+                ev.AudioVerification = AudioVerificationStatus.VerifiedMatch;
+                ev.AudioMatchedTimestamp = TimeSpan.FromSeconds(bestNearTime);
+                ev.AudioOffsetSeconds = Math.Round(bestNearTime - apiSec, 2);
+            }
+            else
+            {
+                ev.AudioVerification = AudioVerificationStatus.Discrepancy;
+                ev.AudioMatchedTimestamp = TimeSpan.FromSeconds(bestAnyTime);
+                ev.AudioOffsetSeconds = Math.Round(bestAnyTime - apiSec, 2);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Appends FFmpeg-detected jumpscares that are not near any existing API scare timestamp.
+    /// </summary>
+    public static void MergeSupplementalAudioEvents(
+        List<JumpscareEvent> apiEvents,
+        IReadOnlyList<JumpscareEvent> audioEvents,
+        double minSeparationSeconds = 15.0)
+    {
+        if (audioEvents.Count == 0)
+        {
+            return;
+        }
+
+        double sep = Math.Max(5.0, minSeparationSeconds);
+        bool addedAny = false;
+
+        foreach (JumpscareEvent audioEv in audioEvents)
+        {
+            double audioSec = audioEv.Timestamp.TotalSeconds;
+            bool overlapsExisting = apiEvents.Any(existing =>
+            {
+                double apiRef = (existing.ApiOriginalTimestamp ?? existing.Timestamp).TotalSeconds;
+                double matchedRef = (existing.AudioMatchedTimestamp ?? existing.Timestamp).TotalSeconds;
+                return Math.Abs(apiRef - audioSec) <= sep || Math.Abs(matchedRef - audioSec) <= sep;
+            });
+
+            if (!overlapsExisting)
+            {
+                JumpscareEvent copy = audioEv.Clone();
+                copy.Source = JumpscareSource.AudioAnalysis;
+                copy.Id = JumpscareEvent.CreateScannedId(JumpscareSource.AudioAnalysis, copy.Timestamp);
+                copy.Enabled = true;
+                apiEvents.Add(copy);
+                addedAny = true;
+            }
+        }
+
+        if (addedAny)
+        {
+            apiEvents.Sort((a, b) => a.Timestamp.CompareTo(b.Timestamp));
+        }
     }
 
     private static double ToDbfs(double linear)

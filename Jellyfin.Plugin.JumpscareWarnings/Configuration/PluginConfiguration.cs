@@ -27,6 +27,23 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public bool EnableFfmpegFallback { get; set; } = true;
 
+    /// <summary>
+    /// Always run local FFmpeg audio detection even when a movie already matched an API/database provider,
+    /// appending additional distinct FFmpeg-detected spikes outside ±15s of API timestamps.
+    /// </summary>
+    public bool AlwaysRunFfmpegWithApi { get; set; }
+
+    /// <summary>
+    /// Cross-check API jumpscare timestamps against the local FFmpeg audio signature (±12s) to detect timing offsets.
+    /// </summary>
+    public bool VerifyApiTimestampsWithAudio { get; set; }
+
+    /// <summary>
+    /// When VerifyApiTimestampsWithAudio finds a mismatch (&gt;1.5s), automatically use the FFmpeg timestamp instead of the API timestamp.
+    /// When false, keeps the API timestamp and flags the discrepancy in the Manager GUI.
+    /// </summary>
+    public bool TrustFfmpegOverApi { get; set; }
+
     // --- Scan scope ---
 
     /// <summary>

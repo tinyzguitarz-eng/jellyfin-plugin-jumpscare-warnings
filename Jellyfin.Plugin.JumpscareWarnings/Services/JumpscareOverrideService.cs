@@ -273,7 +273,8 @@ public sealed class JumpscareOverrideService
         ScanCacheEntry? cacheEntry,
         ItemOverrideEntry? overrideEntry,
         bool majorScaresOnly = false,
-        bool deleteMinorScares = false)
+        bool deleteMinorScares = false,
+        bool trustFfmpegOverApi = false)
     {
         var merged = new List<JumpscareEvent>();
 
@@ -292,9 +293,22 @@ public sealed class JumpscareOverrideService
                     ev.Source = cacheEntry.Source;
                 }
 
+                TimeSpan stableIdTime = ev.ApiOriginalTimestamp ?? ev.Timestamp;
                 if (string.IsNullOrWhiteSpace(ev.Id))
                 {
-                    ev.Id = JumpscareEvent.CreateScannedId(ev.Source, ev.Timestamp);
+                    ev.Id = JumpscareEvent.CreateScannedId(ev.Source, stableIdTime);
+                }
+
+                if (ev.AudioVerification == AudioVerificationStatus.Discrepancy && ev.AudioMatchedTimestamp.HasValue)
+                {
+                    ev.ApiOriginalTimestamp ??= ev.Timestamp;
+                    ev.Timestamp = trustFfmpegOverApi
+                        ? ev.AudioMatchedTimestamp.Value
+                        : ev.ApiOriginalTimestamp.Value;
+                }
+                else if (ev.ApiOriginalTimestamp.HasValue)
+                {
+                    ev.Timestamp = ev.ApiOriginalTimestamp.Value;
                 }
 
                 if (majorScaresOnly && ev.Severity == JumpscareSeverity.Minor)

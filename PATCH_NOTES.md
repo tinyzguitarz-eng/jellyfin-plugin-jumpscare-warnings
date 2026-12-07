@@ -4,6 +4,17 @@ All notable changes to **Jellyfin Jumpscare Warnings** are documented in this fi
 
 ---
 
+## v1.2.2.0 — 2026-12-07
+
+### Always-Run FFmpeg & API-vs-Audio Timestamp Verification
+* **Always Run FFmpeg Alongside API Matches:** Added a checkbox in **Scanner & Subtitle Settings** (`Always run FFmpeg audio scan even when API scares are found`) so FFmpeg 16 kHz audio detection still runs on WhenJumpScare / Where's The Jump matches, caching the audio profile and appending any extra unlisted audio spikes (`> ±15s` from API timestamps).
+* **API-vs-Audio Timestamp Signature Check:** Added a checkbox (`Verify API timestamps against local FFmpeg audio signature`) that cross-checks each API timestamp against your local file's audio waveform (`±12s`) to catch release/cut timing offsets (e.g., an API scare arriving 3 seconds late) while ignoring silent visual-only scares.
+* **Trust FFmpeg Over API or Flag Discrepancies in GUI:** Added a conditional sub-checkbox (`Trust FFmpeg timestamp over API when timestamps don't match`):
+  * **When unchecked:** Keeps the API timestamp and flags mismatches directly in the **Library & Jumpscare Manager** GUI (both on the item badge, via a new **Has Audio Discrepancy** filter, and on the exact jumpscare row showing the FFmpeg spike time and `±` offset).
+  * **When checked:** Automatically uses the FFmpeg audio spike timestamp in generated `.srt` subtitles and displays the applied shift in the Manager GUI. Toggling this setting immediately updates `.srt` files for cached items without re-running FFmpeg.
+
+---
+
 ## v1.2.1.0 — 2026-12-04
 
 ### Major-Only Manager GUI Sync & Conditional "Ignore and Delete Minor Scares" Option

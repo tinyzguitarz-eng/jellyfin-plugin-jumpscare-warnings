@@ -27,6 +27,8 @@ public sealed class CatalogMovieDto
 
     public int EnabledScares { get; set; }
 
+    public int DiscrepancyCount { get; set; }
+
     public bool HasCustomizations { get; set; }
 }
 
@@ -46,6 +48,8 @@ public sealed class CatalogSeriesDto
 
     public int EnabledScares { get; set; }
 
+    public int DiscrepancyCount { get; set; }
+
     public bool HasCustomizations { get; set; }
 
     public List<CatalogSeasonDto> Seasons { get; set; } = [];
@@ -62,6 +66,8 @@ public sealed class CatalogSeasonDto
     public int TotalScares { get; set; }
 
     public int EnabledScares { get; set; }
+
+    public int DiscrepancyCount { get; set; }
 
     public List<CatalogEpisodeDto> Episodes { get; set; } = [];
 }
@@ -87,6 +93,8 @@ public sealed class CatalogEpisodeDto
     public int TotalScares { get; set; }
 
     public int EnabledScares { get; set; }
+
+    public int DiscrepancyCount { get; set; }
 
     public bool HasCustomizations { get; set; }
 }
@@ -125,6 +133,8 @@ public sealed class ItemJumpscareDetailDto
 
     public string? StatusMessage { get; set; }
 
+    public int DiscrepancyCount { get; set; }
+
     public List<JumpscareEventDto> Events { get; set; } = [];
 }
 
@@ -151,6 +161,16 @@ public sealed class JumpscareEventDto
     public bool Enabled { get; set; } = true;
 
     public bool IsCustom { get; set; }
+
+    public string AudioVerification { get; set; } = nameof(AudioVerificationStatus.NotChecked);
+
+    public string? ApiFormattedTime { get; set; }
+
+    public string? AudioFormattedTime { get; set; }
+
+    public double? AudioOffsetSeconds { get; set; }
+
+    public bool UsingFfmpegTimestamp { get; set; }
 }
 
 public sealed class SaveItemEditsRequest
