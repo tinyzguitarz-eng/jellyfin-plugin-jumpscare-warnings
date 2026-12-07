@@ -301,6 +301,10 @@
         #JumpscareWarningsConfigPage .jsw-small-btn:hover {
             background: rgba(255, 255, 255, 0.2);
         }
+        #JumpscareWarningsConfigPage .jsw-small-btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
         #JumpscareWarningsConfigPage .jsw-small-btn-primary {
             background: #00a4dc;
             border-color: #00a4dc;
@@ -321,6 +325,62 @@
             color: #ffe082;
             font-size: 0.86em;
             font-weight: 600;
+        }
+        #JumpscareWarningsConfigPage .jsw-bulk-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5em;
+            flex-wrap: wrap;
+            padding: 0.65em 0.75em;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            background: rgba(0, 0, 0, 0.22);
+        }
+        #JumpscareWarningsConfigPage .jsw-bulk-left {
+            display: flex;
+            align-items: center;
+            gap: 0.5em;
+            font-size: 0.9em;
+            font-weight: 600;
+            cursor: pointer;
+            user-select: none;
+        }
+        #JumpscareWarningsConfigPage .jsw-bulk-actions {
+            display: flex;
+            align-items: center;
+            gap: 0.4em;
+        }
+        #JumpscareWarningsConfigPage .jsw-batch-box {
+            padding: 0.6em 0.75em;
+            border-bottom: 1px solid rgba(0, 164, 220, 0.3);
+            background: rgba(0, 164, 220, 0.12);
+            font-size: 0.85em;
+        }
+        #JumpscareWarningsConfigPage .jsw-row-left {
+            display: flex;
+            align-items: center;
+            gap: 0.5em;
+            min-width: 0;
+            flex: 1;
+        }
+        #JumpscareWarningsConfigPage .jsw-item-chk {
+            width: 16px;
+            height: 16px;
+            cursor: pointer;
+            flex-shrink: 0;
+            accent-color: #00a4dc;
+        }
+        #JumpscareWarningsConfigPage .jsw-ts-select {
+            display: block;
+            margin-top: 5px;
+            background: rgba(0, 0, 0, 0.45);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            color: #fff;
+            border-radius: 4px;
+            padding: 0.28em 0.45em;
+            font-size: 0.84em;
+            max-width: 100%;
+            cursor: pointer;
         }
     </style>
 
@@ -365,6 +425,25 @@
                 <div class="jsw-split">
                     <!-- Left Pane: Movies & Expandable TV Shows -> Seasons -> Episodes -->
                     <div class="jsw-pane">
+                        <div class="jsw-bulk-bar">
+                            <label class="jsw-bulk-left" for="chkSelectAllCatalog">
+                                <input id="chkSelectAllCatalog" type="checkbox" class="jsw-item-chk" />
+                                <span id="lblSelectAllCatalog">Select All (0)</span>
+                            </label>
+                            <div class="jsw-bulk-actions">
+                                <button id="btnClearSelected" type="button" class="jsw-small-btn jsw-hidden">Clear</button>
+                                <button id="btnRescanSelected" type="button" class="jsw-small-btn jsw-small-btn-primary" disabled>Rescan Selected (0)</button>
+                            </div>
+                        </div>
+                        <div id="batchScanProgressBox" class="jsw-batch-box jsw-hidden">
+                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5em;">
+                                <span id="lblBatchScanText" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Rescanning...</span>
+                                <button id="btnCancelBatchScan" type="button" class="jsw-small-btn jsw-small-btn-danger" style="padding: 0.22em 0.55em; font-size: 0.8em;">Cancel</button>
+                            </div>
+                            <div style="margin-top: 6px; height: 5px; border-radius: 3px; background: rgba(255,255,255,0.12); overflow: hidden;">
+                                <div id="barBatchScanFill" style="height: 100%; width: 0%; background: #00a4dc; transition: width 0.25s ease;"></div>
+                            </div>
+                        </div>
                         <div id="catalogListContainer" class="jsw-browser-scroll">
                             <div style="padding: 1em; color: rgba(255,255,255,0.65);">Loading library catalog...</div>
                         </div>
@@ -633,7 +712,14 @@
                 dirty: false,
                 collapsedGroups: { movies: false, series: false },
                 expandedSeries: {},
-                expandedSeasons: {}
+                expandedSeasons: {},
+                checkedItemIds: {},
+                visibleItemIds: [],
+                visibleSeriesEpisodeIds: {},
+                visibleSeasonEpisodeIds: {},
+                batchRunning: false,
+                batchPollTimer: null,
+                lastBatchCompleted: -1
             };
 
             function escapeHtml(str) {
@@ -708,6 +794,66 @@
                 return '<span class="jsw-pill jsw-pill-scare">' + escapeHtml(txt) + '</span>';
             }
 
+            function updateBulkBarUi() {
+                var totalChecked = Object.keys(state.checkedItemIds).length;
+                var visibleCount = state.visibleItemIds.length;
+                var checkedVisible = 0;
+                state.visibleItemIds.forEach(function (id) {
+                    if (state.checkedItemIds[id]) checkedVisible++;
+                });
+
+                var selectAllChk = page.querySelector('#chkSelectAllCatalog');
+                var selectAllLbl = page.querySelector('#lblSelectAllCatalog');
+                var btnRescan = page.querySelector('#btnRescanSelected');
+                var btnClear = page.querySelector('#btnClearSelected');
+
+                if (selectAllLbl) {
+                    selectAllLbl.textContent = 'Select All (' + visibleCount + ')';
+                }
+                if (selectAllChk) {
+                    selectAllChk.disabled = visibleCount === 0;
+                    selectAllChk.checked = visibleCount > 0 && checkedVisible === visibleCount;
+                    selectAllChk.indeterminate = checkedVisible > 0 && checkedVisible < visibleCount;
+                }
+                if (btnRescan) {
+                    btnRescan.textContent = 'Rescan Selected (' + totalChecked + ')';
+                    btnRescan.disabled = totalChecked === 0 || state.batchRunning;
+                }
+                if (btnClear) {
+                    btnClear.classList.toggle('jsw-hidden', totalChecked === 0);
+                }
+            }
+
+            function syncTreeCheckboxes() {
+                var container = page.querySelector('#catalogListContainer');
+                if (!container) return;
+
+                container.querySelectorAll('[data-check-item]').forEach(function (chk) {
+                    var id = chk.getAttribute('data-check-item');
+                    chk.checked = !!(id && state.checkedItemIds[id]);
+                });
+
+                container.querySelectorAll('[data-check-series]').forEach(function (chk) {
+                    var key = chk.getAttribute('data-check-series');
+                    var ids = (key && state.visibleSeriesEpisodeIds[key]) || [];
+                    var count = 0;
+                    ids.forEach(function (id) { if (state.checkedItemIds[id]) count++; });
+                    chk.checked = ids.length > 0 && count === ids.length;
+                    chk.indeterminate = count > 0 && count < ids.length;
+                });
+
+                container.querySelectorAll('[data-check-season]').forEach(function (chk) {
+                    var key = chk.getAttribute('data-check-season');
+                    var ids = (key && state.visibleSeasonEpisodeIds[key]) || [];
+                    var count = 0;
+                    ids.forEach(function (id) { if (state.checkedItemIds[id]) count++; });
+                    chk.checked = ids.length > 0 && count === ids.length;
+                    chk.indeterminate = count > 0 && count < ids.length;
+                });
+
+                updateBulkBarUi();
+            }
+
             function renderCatalog() {
                 var container = page.querySelector('#catalogListContainer');
                 var search = (page.querySelector('#txtCatalogSearch').value || '').trim().toLowerCase();
@@ -759,6 +905,36 @@
                     });
                 }
 
+                // Collect all filtered item IDs (including episodes inside collapsed TV Shows/Seasons)
+                state.visibleItemIds = [];
+                state.visibleSeriesEpisodeIds = {};
+                state.visibleSeasonEpisodeIds = {};
+
+                if (typeFilter !== 'series') {
+                    movies.forEach(function (m) {
+                        if (m.ItemId) state.visibleItemIds.push(m.ItemId);
+                    });
+                }
+
+                if (typeFilter !== 'movies') {
+                    filteredSeries.forEach(function (s) {
+                        var seriesIds = [];
+                        s.Seasons.forEach(function (season) {
+                            var seasonKey = s.SeriesKey + ':S' + season.SeasonNumber;
+                            var seasonIds = [];
+                            season.Episodes.forEach(function (ep) {
+                                if (ep.ItemId) {
+                                    seasonIds.push(ep.ItemId);
+                                    seriesIds.push(ep.ItemId);
+                                    state.visibleItemIds.push(ep.ItemId);
+                                }
+                            });
+                            state.visibleSeasonEpisodeIds[seasonKey] = seasonIds;
+                        });
+                        state.visibleSeriesEpisodeIds[s.SeriesKey] = seriesIds;
+                    });
+                }
+
                 var html = '';
 
                 if (typeFilter !== 'series') {
@@ -775,8 +951,12 @@
                                 var yearTxt = m.Year ? ' (' + m.Year + ')' : '';
                                 var customTag = m.HasCustomizations ? '<span class="jsw-pill jsw-pill-custom">Edited</span>' : '';
                                 var discTag = (m.DiscrepancyCount || 0) > 0 ? '<span class="jsw-pill jsw-pill-warn">' + m.DiscrepancyCount + ' offset</span>' : '';
+                                var chkAttr = state.checkedItemIds[m.ItemId] ? ' checked' : '';
                                 html += '<div class="jsw-row' + sel + '" data-item-id="' + escapeHtml(m.ItemId) + '">' +
+                                    '<span class="jsw-row-left">' +
+                                    '<input type="checkbox" class="jsw-item-chk" data-check-item="' + escapeHtml(m.ItemId) + '"' + chkAttr + ' />' +
                                     '<span class="jsw-row-title" title="' + escapeHtml(m.Name + yearTxt) + '">' + escapeHtml(m.Name + yearTxt) + '</span>' +
+                                    '</span>' +
                                     '<span class="jsw-badges">' + discTag + customTag + renderCountBadge(m) + '</span>' +
                                     '</div>';
                             });
@@ -802,7 +982,10 @@
                                     : '<span class="jsw-pill">' + s.EpisodeCount + ' eps</span>';
 
                                 html += '<div class="jsw-row" data-toggle-series="' + escapeHtml(s.SeriesKey) + '">' +
+                                    '<span class="jsw-row-left">' +
+                                    '<input type="checkbox" class="jsw-item-chk" data-check-series="' + escapeHtml(s.SeriesKey) + '" />' +
                                     '<span class="jsw-row-title" style="font-weight: 600;">' + sArrow + ' ' + escapeHtml(s.Name + yearTxt) + '</span>' +
+                                    '</span>' +
                                     '<span class="jsw-badges">' + sBadge + '</span>' +
                                     '</div>';
 
@@ -816,7 +999,10 @@
                                             : '<span class="jsw-pill">' + season.Episodes.length + ' eps</span>';
 
                                         html += '<div class="jsw-row jsw-indent-1" data-toggle-season="' + escapeHtml(seasonKey) + '">' +
+                                            '<span class="jsw-row-left">' +
+                                            '<input type="checkbox" class="jsw-item-chk" data-check-season="' + escapeHtml(seasonKey) + '" />' +
                                             '<span class="jsw-row-title">' + seArrow + ' ' + escapeHtml(season.Name) + '</span>' +
+                                            '</span>' +
                                             '<span class="jsw-badges">' + seBadge + '</span>' +
                                             '</div>';
 
@@ -828,8 +1014,12 @@
                                                 var epLabel = epCode + ' - ' + (ep.Name || 'Episode');
                                                 var customTag = ep.HasCustomizations ? '<span class="jsw-pill jsw-pill-custom">Edited</span>' : '';
                                                 var discTag = (ep.DiscrepancyCount || 0) > 0 ? '<span class="jsw-pill jsw-pill-warn">' + ep.DiscrepancyCount + ' offset</span>' : '';
+                                                var epChkAttr = state.checkedItemIds[ep.ItemId] ? ' checked' : '';
                                                 html += '<div class="jsw-row jsw-indent-2' + epSel + '" data-item-id="' + escapeHtml(ep.ItemId) + '">' +
+                                                    '<span class="jsw-row-left">' +
+                                                    '<input type="checkbox" class="jsw-item-chk" data-check-item="' + escapeHtml(ep.ItemId) + '"' + epChkAttr + ' />' +
                                                     '<span class="jsw-row-title" title="' + escapeHtml(epLabel) + '">' + escapeHtml(epLabel) + '</span>' +
+                                                    '</span>' +
                                                     '<span class="jsw-badges">' + discTag + customTag + renderCountBadge(ep) + '</span>' +
                                                     '</div>';
                                             });
@@ -842,6 +1032,55 @@
                 }
 
                 container.innerHTML = html;
+
+                container.querySelectorAll('.jsw-item-chk').forEach(function (chk) {
+                    chk.addEventListener('click', function (e) {
+                        e.stopPropagation();
+                    });
+                });
+
+                container.querySelectorAll('[data-check-item]').forEach(function (chk) {
+                    chk.addEventListener('change', function () {
+                        var id = chk.getAttribute('data-check-item');
+                        if (!id) return;
+                        if (chk.checked) {
+                            state.checkedItemIds[id] = true;
+                        } else {
+                            delete state.checkedItemIds[id];
+                        }
+                        syncTreeCheckboxes();
+                    });
+                });
+
+                container.querySelectorAll('[data-check-series]').forEach(function (chk) {
+                    chk.addEventListener('change', function () {
+                        var key = chk.getAttribute('data-check-series');
+                        var ids = (key && state.visibleSeriesEpisodeIds[key]) || [];
+                        ids.forEach(function (id) {
+                            if (chk.checked) {
+                                state.checkedItemIds[id] = true;
+                            } else {
+                                delete state.checkedItemIds[id];
+                            }
+                        });
+                        syncTreeCheckboxes();
+                    });
+                });
+
+                container.querySelectorAll('[data-check-season]').forEach(function (chk) {
+                    chk.addEventListener('change', function () {
+                        var key = chk.getAttribute('data-check-season');
+                        var ids = (key && state.visibleSeasonEpisodeIds[key]) || [];
+                        ids.forEach(function (id) {
+                            if (chk.checked) {
+                                state.checkedItemIds[id] = true;
+                            } else {
+                                delete state.checkedItemIds[id];
+                            }
+                        });
+                        syncTreeCheckboxes();
+                    });
+                });
 
                 container.querySelectorAll('[data-toggle-group]').forEach(function (el) {
                     el.addEventListener('click', function () {
@@ -875,6 +1114,8 @@
                         }
                     });
                 });
+
+                syncTreeCheckboxes();
             }
 
             function loadCatalog(keepSelection) {
@@ -884,10 +1125,89 @@
                 }
                 return ApiClient.getJSON(ApiClient.getUrl('JumpscareWarnings/Catalog')).then(function (data) {
                     state.catalog = data || { Movies: [], Series: [] };
+                    var validIds = {};
+                    (state.catalog.Movies || []).forEach(function (m) {
+                        if (m.ItemId) validIds[m.ItemId] = true;
+                    });
+                    (state.catalog.Series || []).forEach(function (s) {
+                        (s.Seasons || []).forEach(function (se) {
+                            (se.Episodes || []).forEach(function (ep) {
+                                if (ep.ItemId) validIds[ep.ItemId] = true;
+                            });
+                        });
+                    });
+                    Object.keys(state.checkedItemIds).forEach(function (id) {
+                        if (!validIds[id]) delete state.checkedItemIds[id];
+                    });
                     renderCatalog();
                 }).catch(function () {
                     container.innerHTML = '<div style="padding: 1em; color: #ff8a80;">Failed to load library catalog. Make sure the plugin finished loading and try refreshing.</div>';
                 });
+            }
+
+            function refreshActiveDetailSilently() {
+                if (!state.selectedItemId || state.dirty) return;
+                ApiClient.getJSON(ApiClient.getUrl('JumpscareWarnings/Item/' + encodeURIComponent(state.selectedItemId))).then(function (detail) {
+                    if (detail && detail.ItemId === state.selectedItemId && !state.dirty) {
+                        state.currentDetail = detail;
+                        renderItemDetail();
+                    }
+                }).catch(function () { });
+            }
+
+            function stopBatchPolling() {
+                if (state.batchPollTimer) {
+                    clearInterval(state.batchPollTimer);
+                    state.batchPollTimer = null;
+                }
+            }
+
+            function applyBatchStatus(st) {
+                var wasRunning = state.batchRunning;
+                state.batchRunning = !!(st && st.IsRunning);
+
+                var box = page.querySelector('#batchScanProgressBox');
+                var lbl = page.querySelector('#lblBatchScanText');
+                var fill = page.querySelector('#barBatchScanFill');
+
+                if (state.batchRunning) {
+                    var total = Math.max(1, st.TotalItems || 1);
+                    var completed = st.CompletedItems || 0;
+                    var currentNum = Math.min(completed + 1, total);
+                    var pct = Math.round((completed / total) * 100);
+                    if (box) box.classList.remove('jsw-hidden');
+                    if (lbl) {
+                        lbl.textContent = 'Rescanning ' + currentNum + ' / ' + total + (st.CurrentItemName ? ': ' + st.CurrentItemName : '...');
+                    }
+                    if (fill) fill.style.width = pct + '%';
+
+                    if (state.lastBatchCompleted !== -1 && completed !== state.lastBatchCompleted) {
+                        loadCatalog(true);
+                        refreshActiveDetailSilently();
+                    }
+                    state.lastBatchCompleted = completed;
+
+                    if (!state.batchPollTimer) {
+                        state.batchPollTimer = setInterval(checkBatchStatusOnce, 1500);
+                    }
+                } else {
+                    stopBatchPolling();
+                    if (box) box.classList.add('jsw-hidden');
+                    if (fill) fill.style.width = '0%';
+                    if (wasRunning) {
+                        state.lastBatchCompleted = -1;
+                        loadCatalog(true);
+                        refreshActiveDetailSilently();
+                    }
+                }
+
+                updateBulkBarUi();
+            }
+
+            function checkBatchStatusOnce() {
+                return ApiClient.getJSON(ApiClient.getUrl('JumpscareWarnings/ScanBatchStatus'))
+                    .then(applyBatchStatus)
+                    .catch(function () { });
             }
 
             function selectItem(itemId) {
@@ -988,10 +1308,23 @@
                         if (ev.AudioVerification === 'Discrepancy') {
                             var offNum = typeof ev.AudioOffsetSeconds === 'number' ? ev.AudioOffsetSeconds : 0;
                             var offStr = (offNum >= 0 ? '+' : '') + offNum.toFixed(1) + 's';
-                            if (ev.UsingFfmpegTimestamp) {
-                                verifyHtml = '<div style="margin-top: 4px;"><span class="jsw-pill jsw-pill-ok">Using FFmpeg (' + escapeHtml(offStr) + ' vs API ' + escapeHtml(ev.ApiFormattedTime || '') + ')</span></div>';
+                            var selSrc = (ev.SelectedTimestampSource === 'Ffmpeg' || ev.UsingFfmpegTimestamp) ? 'Ffmpeg' : 'Api';
+                            var initPref = ev.TimestampPreference || 'Default';
+                            if (selSrc === 'Ffmpeg') {
+                                verifyHtml = '<div class="jsw-verify-badge" style="margin-top: 4px;"><span class="jsw-pill jsw-pill-ok">Using FFmpeg (' + escapeHtml(offStr) + ' vs API ' + escapeHtml(ev.ApiFormattedTime || '') + ')</span></div>';
                             } else {
-                                verifyHtml = '<div style="margin-top: 4px;"><span class="jsw-pill jsw-pill-warn">Audio mismatch: FFmpeg at ' + escapeHtml(ev.AudioFormattedTime || '') + ' (' + escapeHtml(offStr) + ')</span></div>';
+                                verifyHtml = '<div class="jsw-verify-badge" style="margin-top: 4px;"><span class="jsw-pill jsw-pill-warn">Audio mismatch: FFmpeg at ' + escapeHtml(ev.AudioFormattedTime || '') + ' (' + escapeHtml(offStr) + ')</span></div>';
+                            }
+                            if (ev.ApiFormattedTime && ev.AudioFormattedTime) {
+                                verifyHtml += '<select class="jsw-ts-select" aria-label="Choose timestamp source"' +
+                                    ' data-event-id="' + escapeHtml(ev.Id) + '"' +
+                                    ' data-api-time="' + escapeHtml(ev.ApiFormattedTime) + '"' +
+                                    ' data-ffmpeg-time="' + escapeHtml(ev.AudioFormattedTime) + '"' +
+                                    ' data-offset-str="' + escapeHtml(offStr) + '"' +
+                                    ' data-explicit-pref="' + escapeHtml(initPref) + '">' +
+                                    '<option value="Api"' + (selSrc === 'Api' ? ' selected' : '') + '>Use API: ' + escapeHtml(ev.ApiFormattedTime) + '</option>' +
+                                    '<option value="Ffmpeg"' + (selSrc === 'Ffmpeg' ? ' selected' : '') + '>Use FFmpeg: ' + escapeHtml(ev.AudioFormattedTime) + ' (' + escapeHtml(offStr) + ')</option>' +
+                                    '</select>';
                             }
                         } else if (ev.AudioVerification === 'VerifiedMatch') {
                             verifyHtml = '<div style="margin-top: 4px;"><span class="jsw-pill jsw-pill-ok">Audio matched</span></div>';
@@ -1059,6 +1392,32 @@
                     });
                 });
 
+                detailBox.querySelectorAll('.jsw-ts-select').forEach(function (sel) {
+                    sel.addEventListener('change', function () {
+                        var chosen = sel.value === 'Ffmpeg' ? 'Ffmpeg' : 'Api';
+                        sel.setAttribute('data-explicit-pref', chosen);
+                        var row = sel.closest('tr');
+                        if (row) {
+                            var timeCell = row.querySelector('.jsw-time-cell');
+                            var apiTime = sel.getAttribute('data-api-time') || '';
+                            var ffTime = sel.getAttribute('data-ffmpeg-time') || '';
+                            var offStr = sel.getAttribute('data-offset-str') || '';
+                            if (timeCell) {
+                                timeCell.textContent = chosen === 'Ffmpeg' ? ffTime : apiTime;
+                            }
+                            var badgeBox = row.querySelector('.jsw-verify-badge');
+                            if (badgeBox) {
+                                if (chosen === 'Ffmpeg') {
+                                    badgeBox.innerHTML = '<span class="jsw-pill jsw-pill-ok">Using FFmpeg (' + escapeHtml(offStr) + ' vs API ' + escapeHtml(apiTime) + ')</span>';
+                                } else {
+                                    badgeBox.innerHTML = '<span class="jsw-pill jsw-pill-warn">Audio mismatch: FFmpeg at ' + escapeHtml(ffTime) + ' (' + escapeHtml(offStr) + ')</span>';
+                                }
+                            }
+                        }
+                        markDirty(true);
+                    });
+                });
+
                 var btnEnableAll = detailBox.querySelector('#btnEnableAllScares');
                 if (btnEnableAll) {
                     btnEnableAll.addEventListener('click', function () {
@@ -1091,10 +1450,12 @@
                             var id = row.getAttribute('data-event-row');
                             var chk = row.querySelector('.chkEventEnabled');
                             var promptInp = row.querySelector('.txtEventPrompt');
+                            var tsSelect = row.querySelector('.jsw-ts-select');
                             payload.Events.push({
                                 Id: id,
                                 Enabled: chk ? chk.checked : true,
-                                CustomPrompt: promptInp ? promptInp.value : ''
+                                CustomPrompt: promptInp ? promptInp.value : '',
+                                TimestampPreference: tsSelect ? (tsSelect.getAttribute('data-explicit-pref') || 'Default') : null
                             });
                         });
 
@@ -1188,12 +1549,52 @@
                 }
             }
 
-            // Wire up catalog toolbar
+            // Wire up catalog toolbar & bulk selection controls
             page.querySelector('#txtCatalogSearch').addEventListener('input', renderCatalog);
             page.querySelector('#selMediaTypeFilter').addEventListener('change', renderCatalog);
             page.querySelector('#selStatusFilter').addEventListener('change', renderCatalog);
             page.querySelector('#btnRefreshCatalog').addEventListener('click', function () {
                 loadCatalog(false);
+            });
+
+            page.querySelector('#chkSelectAllCatalog').addEventListener('change', function () {
+                var checked = this.checked;
+                state.visibleItemIds.forEach(function (id) {
+                    if (checked) {
+                        state.checkedItemIds[id] = true;
+                    } else {
+                        delete state.checkedItemIds[id];
+                    }
+                });
+                syncTreeCheckboxes();
+            });
+
+            page.querySelector('#btnClearSelected').addEventListener('click', function () {
+                state.checkedItemIds = {};
+                syncTreeCheckboxes();
+            });
+
+            page.querySelector('#btnRescanSelected').addEventListener('click', function () {
+                var ids = Object.keys(state.checkedItemIds);
+                if (ids.length === 0 || state.batchRunning) return;
+
+                Dashboard.showLoadingMsg();
+                ajaxJson('POST', 'JumpscareWarnings/ScanBatch', { ItemIds: ids })
+                    .then(function (status) {
+                        Dashboard.hideLoadingMsg();
+                        state.lastBatchCompleted = 0;
+                        applyBatchStatus(status);
+                    })
+                    .catch(function () {
+                        Dashboard.hideLoadingMsg();
+                        Dashboard.alert('Failed to start batch rescan. Check Jellyfin server logs.');
+                    });
+            });
+
+            page.querySelector('#btnCancelBatchScan').addEventListener('click', function () {
+                ajaxJson('POST', 'JumpscareWarnings/CancelBatch')
+                    .then(applyBatchStatus)
+                    .catch(function () { });
             });
 
             // --- Existing Settings Tab Logic ---
@@ -1303,6 +1704,7 @@
                     renderLibraries(config.SelectedLibraryIds || []);
                     loadStats();
                     loadCatalog(false);
+                    checkBatchStatusOnce();
                     Dashboard.hideLoadingMsg();
                 });
             });

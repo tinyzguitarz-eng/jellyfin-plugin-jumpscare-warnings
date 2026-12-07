@@ -29,6 +29,9 @@ public sealed class JumpscareScannerService
     private readonly SrtSubtitleService _subtitleService;
     private readonly ILogger<JumpscareScannerService> _logger;
     private readonly ConcurrentDictionary<Guid, byte> _inFlightItems = new();
+    private readonly object _batchLock = new();
+    private CancellationTokenSource? _batchCts;
+    private BatchScanStatusDto _batchStatus = new();
 
     public JumpscareScannerService(
         ILibraryManager libraryManager,
@@ -101,6 +104,160 @@ public sealed class JumpscareScannerService
         }
 
         _logger.LogInformation("Jumpscare Warnings scan finished ({Processed} items evaluated).", processed);
+    }
+
+    public BatchScanStatusDto GetBatchScanStatus()
+    {
+        lock (_batchLock)
+        {
+            return new BatchScanStatusDto
+            {
+                IsRunning = _batchStatus.IsRunning,
+                TotalItems = _batchStatus.TotalItems,
+                CompletedItems = _batchStatus.CompletedItems,
+                CurrentItemName = _batchStatus.CurrentItemName,
+                StartedUtc = _batchStatus.StartedUtc,
+                FinishedUtc = _batchStatus.FinishedUtc
+            };
+        }
+    }
+
+    public BatchScanStatusDto StartBatchScan(IReadOnlyCollection<Guid> itemIds)
+    {
+        List<Guid> distinctIds = itemIds
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+
+        if (distinctIds.Count == 0)
+        {
+            return GetBatchScanStatus();
+        }
+
+        CancellationTokenSource cts;
+        BatchScanStatusDto snapshot;
+        lock (_batchLock)
+        {
+            try
+            {
+                _batchCts?.Cancel();
+            }
+            catch
+            {
+                // Ignore if already disposed
+            }
+
+            cts = new CancellationTokenSource();
+            _batchCts = cts;
+            _batchStatus = new BatchScanStatusDto
+            {
+                IsRunning = true,
+                TotalItems = distinctIds.Count,
+                CompletedItems = 0,
+                CurrentItemName = "Starting...",
+                StartedUtc = DateTime.UtcNow,
+                FinishedUtc = null
+            };
+
+            snapshot = new BatchScanStatusDto
+            {
+                IsRunning = _batchStatus.IsRunning,
+                TotalItems = _batchStatus.TotalItems,
+                CompletedItems = _batchStatus.CompletedItems,
+                CurrentItemName = _batchStatus.CurrentItemName,
+                StartedUtc = _batchStatus.StartedUtc,
+                FinishedUtc = _batchStatus.FinishedUtc
+            };
+        }
+
+        _ = Task.Run(() => RunBatchScanAsync(distinctIds, cts), CancellationToken.None);
+        return snapshot;
+    }
+
+    public BatchScanStatusDto CancelBatchScan()
+    {
+        lock (_batchLock)
+        {
+            try
+            {
+                _batchCts?.Cancel();
+            }
+            catch
+            {
+                // Ignore if already disposed
+            }
+
+            return new BatchScanStatusDto
+            {
+                IsRunning = _batchStatus.IsRunning,
+                TotalItems = _batchStatus.TotalItems,
+                CompletedItems = _batchStatus.CompletedItems,
+                CurrentItemName = _batchStatus.CurrentItemName,
+                StartedUtc = _batchStatus.StartedUtc,
+                FinishedUtc = _batchStatus.FinishedUtc
+            };
+        }
+    }
+
+    private async Task RunBatchScanAsync(List<Guid> itemIds, CancellationTokenSource cts)
+    {
+        try
+        {
+            foreach (Guid id in itemIds)
+            {
+                if (cts.Token.IsCancellationRequested)
+                {
+                    break;
+                }
+
+                BaseItem? item = _libraryManager.GetItemById(id);
+                string displayName = item is not null ? FormatDisplayName(item) : id.ToString();
+
+                lock (_batchLock)
+                {
+                    if (ReferenceEquals(_batchCts, cts))
+                    {
+                        _batchStatus.CurrentItemName = displayName;
+                    }
+                }
+
+                try
+                {
+                    await ScanItemByIdAsync(id, force: true, cts.Token, bypassEligibility: true).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Batch rescan failed for item '{Name}' ({Id}).", displayName, id);
+                }
+
+                lock (_batchLock)
+                {
+                    if (ReferenceEquals(_batchCts, cts))
+                    {
+                        _batchStatus.CompletedItems++;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            lock (_batchLock)
+            {
+                if (ReferenceEquals(_batchCts, cts))
+                {
+                    _batchStatus.IsRunning = false;
+                    _batchStatus.CurrentItemName = null;
+                    _batchStatus.FinishedUtc = DateTime.UtcNow;
+                    _batchCts = null;
+                }
+            }
+
+            cts.Dispose();
+        }
     }
 
     public async Task<ScanCacheEntry?> ScanItemByIdAsync(
@@ -1035,26 +1192,40 @@ public sealed class JumpscareScannerService
             MergedSubtitlePath = cached?.MergedSubtitlePath,
             StatusMessage = cached?.StatusMessage,
             DiscrepancyCount = effective.Count(e => e.AudioVerification == AudioVerificationStatus.Discrepancy),
-            Events = effective.Select(e => new JumpscareEventDto
+            Events = effective.Select(e =>
             {
-                Id = e.Id,
-                TimestampSeconds = Math.Round(e.Timestamp.TotalSeconds, 2),
-                FormattedTime = TitleNormalizer.FormatTimestamp(e.Timestamp),
-                Source = e.Source.ToString(),
-                SourceDisplay = e.Source.ToDisplayName(),
-                Severity = e.Severity.ToString(),
-                Description = e.Description,
-                CustomPrompt = e.CustomPrompt,
-                Confidence = e.Confidence.HasValue ? Math.Round(e.Confidence.Value * 100.0, 0) : null,
-                Enabled = e.Enabled,
-                IsCustom = e.Source == JumpscareSource.ManualCustom,
-                AudioVerification = e.AudioVerification.ToString(),
-                ApiFormattedTime = e.ApiOriginalTimestamp.HasValue ? TitleNormalizer.FormatTimestamp(e.ApiOriginalTimestamp.Value) : null,
-                AudioFormattedTime = e.AudioMatchedTimestamp.HasValue ? TitleNormalizer.FormatTimestamp(e.AudioMatchedTimestamp.Value) : null,
-                AudioOffsetSeconds = e.AudioOffsetSeconds,
-                UsingFfmpegTimestamp = config.TrustFfmpegOverApi &&
-                                       e.AudioVerification == AudioVerificationStatus.Discrepancy &&
-                                       e.AudioMatchedTimestamp.HasValue
+                TimestampPreference pref = TimestampPreference.Default;
+                if (ov?.EventTimestampPreferences is not null)
+                {
+                    ov.EventTimestampPreferences.TryGetValue(e.Id, out pref);
+                }
+
+                bool usingFfmpeg = e.AudioVerification == AudioVerificationStatus.Discrepancy &&
+                                   e.AudioMatchedTimestamp.HasValue &&
+                                   (pref == TimestampPreference.Ffmpeg ||
+                                    (pref == TimestampPreference.Default && config.TrustFfmpegOverApi));
+
+                return new JumpscareEventDto
+                {
+                    Id = e.Id,
+                    TimestampSeconds = Math.Round(e.Timestamp.TotalSeconds, 2),
+                    FormattedTime = TitleNormalizer.FormatTimestamp(e.Timestamp),
+                    Source = e.Source.ToString(),
+                    SourceDisplay = e.Source.ToDisplayName(),
+                    Severity = e.Severity.ToString(),
+                    Description = e.Description,
+                    CustomPrompt = e.CustomPrompt,
+                    Confidence = e.Confidence.HasValue ? Math.Round(e.Confidence.Value * 100.0, 0) : null,
+                    Enabled = e.Enabled,
+                    IsCustom = e.Source == JumpscareSource.ManualCustom,
+                    AudioVerification = e.AudioVerification.ToString(),
+                    ApiFormattedTime = e.ApiOriginalTimestamp.HasValue ? TitleNormalizer.FormatTimestamp(e.ApiOriginalTimestamp.Value) : null,
+                    AudioFormattedTime = e.AudioMatchedTimestamp.HasValue ? TitleNormalizer.FormatTimestamp(e.AudioMatchedTimestamp.Value) : null,
+                    AudioOffsetSeconds = e.AudioOffsetSeconds,
+                    UsingFfmpegTimestamp = usingFfmpeg,
+                    SelectedTimestampSource = usingFfmpeg ? "Ffmpeg" : "Api",
+                    TimestampPreference = pref.ToString()
+                };
             }).ToList()
         };
     }

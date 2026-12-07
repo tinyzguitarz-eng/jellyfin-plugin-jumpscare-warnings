@@ -80,6 +80,13 @@ public sealed class JumpscareOverrideService
         return _overrides.TryGetValue(itemId, out ItemOverrideEntry? entry) ? entry : null;
     }
 
+    public static bool IsEntryEmpty(ItemOverrideEntry entry) =>
+        entry.DisabledEventIds.Count == 0 &&
+        entry.ExplicitlyEnabledEventIds.Count == 0 &&
+        entry.EventPromptOverrides.Count == 0 &&
+        entry.EventTimestampPreferences.Count == 0 &&
+        entry.CustomEvents.Count == 0;
+
     public bool HasCustomizations(Guid itemId)
     {
         if (!_overrides.TryGetValue(itemId, out ItemOverrideEntry? entry))
@@ -87,22 +94,15 @@ public sealed class JumpscareOverrideService
             return false;
         }
 
-        return entry.DisabledEventIds.Count > 0 ||
-               entry.ExplicitlyEnabledEventIds.Count > 0 ||
-               entry.EventPromptOverrides.Count > 0 ||
-               entry.CustomEvents.Count > 0;
+        return !IsEntryEmpty(entry);
     }
 
-    public async Task ApplyEditsAsync(
-        Guid itemId,
+    public static void ApplyEditsToEntry(
+        ItemOverrideEntry entry,
         IReadOnlyList<EventEditItem> edits,
         IReadOnlyList<JumpscareEvent> currentScannedEvents,
-        bool majorScaresOnly,
-        CancellationToken cancellationToken)
+        bool majorScaresOnly)
     {
-        await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
-
-        ItemOverrideEntry entry = _overrides.GetOrAdd(itemId, id => new ItemOverrideEntry { ItemId = id });
         var customById = entry.CustomEvents.ToDictionary(e => e.Id, StringComparer.Ordinal);
         var scannedById = currentScannedEvents
             .Where(e => !string.IsNullOrWhiteSpace(e.Id))
@@ -162,15 +162,41 @@ public sealed class JumpscareOverrideService
                 {
                     entry.EventPromptOverrides.Remove(edit.Id);
                 }
+
+                if (!string.IsNullOrWhiteSpace(edit.TimestampPreference))
+                {
+                    if (string.Equals(edit.TimestampPreference, nameof(TimestampPreference.Api), StringComparison.OrdinalIgnoreCase))
+                    {
+                        entry.EventTimestampPreferences[edit.Id] = TimestampPreference.Api;
+                    }
+                    else if (string.Equals(edit.TimestampPreference, nameof(TimestampPreference.Ffmpeg), StringComparison.OrdinalIgnoreCase))
+                    {
+                        entry.EventTimestampPreferences[edit.Id] = TimestampPreference.Ffmpeg;
+                    }
+                    else if (string.Equals(edit.TimestampPreference, nameof(TimestampPreference.Default), StringComparison.OrdinalIgnoreCase))
+                    {
+                        entry.EventTimestampPreferences.Remove(edit.Id);
+                    }
+                }
             }
         }
 
         entry.UpdatedUtc = DateTime.UtcNow;
+    }
 
-        if (entry.DisabledEventIds.Count == 0 &&
-            entry.ExplicitlyEnabledEventIds.Count == 0 &&
-            entry.EventPromptOverrides.Count == 0 &&
-            entry.CustomEvents.Count == 0)
+    public async Task ApplyEditsAsync(
+        Guid itemId,
+        IReadOnlyList<EventEditItem> edits,
+        IReadOnlyList<JumpscareEvent> currentScannedEvents,
+        bool majorScaresOnly,
+        CancellationToken cancellationToken)
+    {
+        await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+
+        ItemOverrideEntry entry = _overrides.GetOrAdd(itemId, id => new ItemOverrideEntry { ItemId = id });
+        ApplyEditsToEntry(entry, edits, currentScannedEvents, majorScaresOnly);
+
+        if (IsEntryEmpty(entry))
         {
             _overrides.TryRemove(itemId, out _);
         }
@@ -200,6 +226,7 @@ public sealed class JumpscareOverrideService
             changed |= entry.DisabledEventIds.Remove(id);
             changed |= entry.ExplicitlyEnabledEventIds.Remove(id);
             changed |= entry.EventPromptOverrides.Remove(id);
+            changed |= entry.EventTimestampPreferences.Remove(id);
         }
 
         if (!changed)
@@ -208,10 +235,7 @@ public sealed class JumpscareOverrideService
         }
 
         entry.UpdatedUtc = DateTime.UtcNow;
-        if (entry.DisabledEventIds.Count == 0 &&
-            entry.ExplicitlyEnabledEventIds.Count == 0 &&
-            entry.EventPromptOverrides.Count == 0 &&
-            entry.CustomEvents.Count == 0)
+        if (IsEntryEmpty(entry))
         {
             _overrides.TryRemove(itemId, out _);
         }
@@ -254,9 +278,7 @@ public sealed class JumpscareOverrideService
 
         entry.UpdatedUtc = DateTime.UtcNow;
 
-        if (entry.DisabledEventIds.Count == 0 &&
-            entry.EventPromptOverrides.Count == 0 &&
-            entry.CustomEvents.Count == 0)
+        if (IsEntryEmpty(entry))
         {
             _overrides.TryRemove(itemId, out _);
         }
@@ -302,7 +324,15 @@ public sealed class JumpscareOverrideService
                 if (ev.AudioVerification == AudioVerificationStatus.Discrepancy && ev.AudioMatchedTimestamp.HasValue)
                 {
                     ev.ApiOriginalTimestamp ??= ev.Timestamp;
-                    ev.Timestamp = trustFfmpegOverApi
+                    TimestampPreference pref = TimestampPreference.Default;
+                    if (overrideEntry?.EventTimestampPreferences is not null)
+                    {
+                        overrideEntry.EventTimestampPreferences.TryGetValue(ev.Id, out pref);
+                    }
+
+                    bool useFfmpeg = pref == TimestampPreference.Ffmpeg ||
+                                     (pref == TimestampPreference.Default && trustFfmpegOverApi);
+                    ev.Timestamp = useFfmpeg
                         ? ev.AudioMatchedTimestamp.Value
                         : ev.ApiOriginalTimestamp.Value;
                 }

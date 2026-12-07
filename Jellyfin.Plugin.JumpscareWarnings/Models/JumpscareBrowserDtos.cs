@@ -171,6 +171,10 @@ public sealed class JumpscareEventDto
     public double? AudioOffsetSeconds { get; set; }
 
     public bool UsingFfmpegTimestamp { get; set; }
+
+    public string SelectedTimestampSource { get; set; } = "Api";
+
+    public string TimestampPreference { get; set; } = nameof(Models.TimestampPreference.Default);
 }
 
 public sealed class SaveItemEditsRequest
@@ -185,6 +189,8 @@ public sealed class EventEditItem
     public bool Enabled { get; set; } = true;
 
     public string? CustomPrompt { get; set; }
+
+    public string? TimestampPreference { get; set; }
 }
 
 public sealed class AddCustomJumpscareRequest
@@ -194,4 +200,24 @@ public sealed class AddCustomJumpscareRequest
     public string Severity { get; set; } = nameof(JumpscareSeverity.Major);
 
     public string? CustomPrompt { get; set; }
+}
+
+public sealed class ScanBatchRequest
+{
+    public List<Guid> ItemIds { get; set; } = [];
+}
+
+public sealed class BatchScanStatusDto
+{
+    public bool IsRunning { get; set; }
+
+    public int TotalItems { get; set; }
+
+    public int CompletedItems { get; set; }
+
+    public string? CurrentItemName { get; set; }
+
+    public DateTime? StartedUtc { get; set; }
+
+    public DateTime? FinishedUtc { get; set; }
 }

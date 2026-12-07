@@ -646,4 +646,92 @@ public sealed class OverrideAndTimestampTests
         Assert.Equal(JumpscareSource.AudioAnalysis, apiEvents[1].Source);
         Assert.Equal(TimeSpan.FromSeconds(600), apiEvents[1].Timestamp);
     }
+
+    [Fact]
+    public void PerEventTimestampPreference_OverridesGlobalTrustFfmpegSettingAndRoundTripsEdits()
+    {
+        Guid itemId = Guid.NewGuid();
+        var ev1 = new JumpscareEvent
+        {
+            Id = "scan:WhenJumpScare:100",
+            Timestamp = TimeSpan.FromSeconds(100),
+            ApiOriginalTimestamp = TimeSpan.FromSeconds(100),
+            AudioMatchedTimestamp = TimeSpan.FromSeconds(103),
+            AudioOffsetSeconds = 3.0,
+            AudioVerification = AudioVerificationStatus.Discrepancy,
+            Source = JumpscareSource.WhenJumpScare,
+            Severity = JumpscareSeverity.Major
+        };
+        var ev2 = new JumpscareEvent
+        {
+            Id = "scan:WhenJumpScare:300",
+            Timestamp = TimeSpan.FromSeconds(300),
+            ApiOriginalTimestamp = TimeSpan.FromSeconds(300),
+            AudioMatchedTimestamp = TimeSpan.FromSeconds(297.5),
+            AudioOffsetSeconds = -2.5,
+            AudioVerification = AudioVerificationStatus.Discrepancy,
+            Source = JumpscareSource.WhenJumpScare,
+            Severity = JumpscareSeverity.Major
+        };
+        var ev3 = new JumpscareEvent
+        {
+            Id = "scan:WhenJumpScare:500",
+            Timestamp = TimeSpan.FromSeconds(500),
+            ApiOriginalTimestamp = TimeSpan.FromSeconds(500),
+            AudioMatchedTimestamp = TimeSpan.FromSeconds(504),
+            AudioOffsetSeconds = 4.0,
+            AudioVerification = AudioVerificationStatus.Discrepancy,
+            Source = JumpscareSource.WhenJumpScare,
+            Severity = JumpscareSeverity.Minor
+        };
+
+        var scannedEvents = new List<JumpscareEvent> { ev1, ev2, ev3 };
+        var cacheEntry = new ScanCacheEntry
+        {
+            ItemId = itemId,
+            Source = JumpscareSource.WhenJumpScare,
+            HasStoredEvents = true,
+            ScannedEvents = scannedEvents
+        };
+
+        var ov = new ItemOverrideEntry { ItemId = itemId };
+        JumpscareOverrideService.ApplyEditsToEntry(
+            ov,
+            [
+                new EventEditItem { Id = ev1.Id, Enabled = true, TimestampPreference = "Ffmpeg" },
+                new EventEditItem { Id = ev2.Id, Enabled = true, TimestampPreference = "Api" },
+                new EventEditItem { Id = ev3.Id, Enabled = true, TimestampPreference = "Default" }
+            ],
+            scannedEvents,
+            majorScaresOnly: false);
+
+        Assert.False(JumpscareOverrideService.IsEntryEmpty(ov));
+        Assert.Equal(TimestampPreference.Ffmpeg, ov.EventTimestampPreferences[ev1.Id]);
+        Assert.Equal(TimestampPreference.Api, ov.EventTimestampPreferences[ev2.Id]);
+        Assert.False(ov.EventTimestampPreferences.ContainsKey(ev3.Id));
+
+        // When global trustFfmpegOverApi is FALSE: ev1 uses FFmpeg (103s), ev2 uses API (300s), ev3 follows default -> API (500s)
+        List<JumpscareEvent> whenGlobalApi = JumpscareOverrideService.MergeEffectiveEvents(cacheEntry, ov, trustFfmpegOverApi: false);
+        Assert.Equal(TimeSpan.FromSeconds(103), whenGlobalApi[0].Timestamp);
+        Assert.Equal(TimeSpan.FromSeconds(300), whenGlobalApi[1].Timestamp);
+        Assert.Equal(TimeSpan.FromSeconds(500), whenGlobalApi[2].Timestamp);
+
+        // When global trustFfmpegOverApi is TRUE: ev1 uses FFmpeg (103s), ev2 STILL uses API (300s), ev3 follows default -> FFmpeg (504s)
+        List<JumpscareEvent> whenGlobalFfmpeg = JumpscareOverrideService.MergeEffectiveEvents(cacheEntry, ov, trustFfmpegOverApi: true);
+        Assert.Equal(TimeSpan.FromSeconds(103), whenGlobalFfmpeg[0].Timestamp);
+        Assert.Equal(TimeSpan.FromSeconds(300), whenGlobalFfmpeg[1].Timestamp);
+        Assert.Equal(TimeSpan.FromSeconds(504), whenGlobalFfmpeg[2].Timestamp);
+
+        // Resetting preferences to Default with no other edits marks the override entry empty for cleanup
+        JumpscareOverrideService.ApplyEditsToEntry(
+            ov,
+            [
+                new EventEditItem { Id = ev1.Id, Enabled = true, TimestampPreference = "Default" },
+                new EventEditItem { Id = ev2.Id, Enabled = true, TimestampPreference = "Default" }
+            ],
+            scannedEvents,
+            majorScaresOnly: false);
+
+        Assert.True(JumpscareOverrideService.IsEntryEmpty(ov));
+    }
 }

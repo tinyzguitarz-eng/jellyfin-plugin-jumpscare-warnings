@@ -47,6 +47,14 @@ public enum AudioVerificationStatus
     NoAudioSpike = 3
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum TimestampPreference
+{
+    Default = 0,
+    Api = 1,
+    Ffmpeg = 2
+}
+
 public sealed class JumpscareEvent
 {
     public string Id { get; set; } = string.Empty;
@@ -202,6 +210,8 @@ public sealed class ItemOverrideEntry
     public HashSet<string> ExplicitlyEnabledEventIds { get; set; } = [];
 
     public Dictionary<string, string> EventPromptOverrides { get; set; } = [];
+
+    public Dictionary<string, TimestampPreference> EventTimestampPreferences { get; set; } = [];
 
     public List<JumpscareEvent> CustomEvents { get; set; } = [];
 

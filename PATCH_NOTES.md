@@ -4,6 +4,15 @@ All notable changes to **Jellyfin Jumpscare Warnings** are documented in this fi
 
 ---
 
+## v1.2.3.0 — 2026-12-07
+
+### Bulk Selection & Filter Rescanning + Per-Scare Discrepancy Timestamp Picker
+* **Checkboxes, Select All & Rescan Selected:** Added checkboxes next to every Movie, TV Show, Season, and Episode in the **Library & Jumpscare Manager** catalog, plus a pinned **Select All** bar and **Rescan Selected** button at the top of the list.
+* **Scan Everything Matching Any Filter:** Filtering the catalog (e.g. **Unscanned Items**, **Has Audio Discrepancy**, a specific detection source, or a search query) and clicking **Select All** selects all matching items—including matching episodes inside collapsed TV Shows/Seasons—so you can bulk-rescan an entire filter in one click with a live background progress bar and **Cancel** button.
+* **Per-Scare API vs. FFmpeg Timestamp Dropdown:** Whenever a jumpscare has an audio timing discrepancy, a dropdown box now appears directly underneath that scare showing both the **API timestamp** and the **FFmpeg audio timestamp** (with signed `±` offset). Picking either option updates the row immediately, persists durably in `item-overrides.json` (overriding the global default for that scare), and writes the chosen timestamp into your `.srt` subtitles when you click **Save Changes & Update .srt**.
+
+---
+
 ## v1.2.2.0 — 2026-12-07
 
 ### Always-Run FFmpeg & API-vs-Audio Timestamp Verification

@@ -52,8 +52,8 @@ For Jellyfin (and Moonfin) to automatically discover the generated `.srt` sideca
 
 ## Manual Drop-In Install (Alternative)
 
-1. Download `jellyfin-jumpscare-warnings_1.2.2.0.zip` from [Releases](https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases).
-2. Extract `Jellyfin.Plugin.JumpscareWarnings.dll`, `thumb.png`, and `meta.json` into `<jellyfin-config>/plugins/JumpscareWarnings_1.2.2.0/`.
+1. Download `jellyfin-jumpscare-warnings_1.2.3.0.zip` from [Releases](https://github.com/tinyzguitarz-eng/jellyfin-plugin-jumpscare-warnings/releases).
+2. Extract `Jellyfin.Plugin.JumpscareWarnings.dll`, `thumb.png`, and `meta.json` into `<jellyfin-config>/plugins/JumpscareWarnings_1.2.3.0/`.
 3. Set ownership (`chown -R 568:568 ...` on TrueNAS) and restart Jellyfin.
 
 ---
@@ -61,6 +61,10 @@ For Jellyfin (and Moonfin) to automatically discover the generated `.srt` sideca
 ## Patch Notes
 
 Full history is maintained in [PATCH_NOTES.md](PATCH_NOTES.md).
+
+### v1.2.3.0 (2026-12-07)
+* **Bulk Selection & Filter Rescanning:** Added checkboxes next to every Movie, TV Show, Season, and Episode in the Manager GUI with a pinned **Select All** checkbox and **Rescan Selected** button (with live progress bar & cancel). Filter by any status/source (e.g. `Unscanned Items` or `Has Audio Discrepancy`), click **Select All**, and rescan the entire filtered batch at once.
+* **Per-Scare Discrepancy Timestamp Dropdown:** Jumpscares flagged with an audio timing discrepancy now display a dropdown directly underneath showing both the **API timestamp** and **FFmpeg audio timestamp**, letting you manually choose which timestamp to use per scare and persist your choice in `item-overrides.json`.
 
 ### v1.2.2.0 (2026-12-07)
 * **Always-Run FFmpeg Alongside API Matches:** New setting to run FFmpeg audio detection even on API-matched movies to catch extra unlisted scares and cache audio profiles.

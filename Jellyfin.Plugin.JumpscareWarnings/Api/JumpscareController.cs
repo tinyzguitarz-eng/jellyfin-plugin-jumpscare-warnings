@@ -198,4 +198,32 @@ public sealed class JumpscareController : ControllerBase
 
         return Ok(entry);
     }
+
+    [HttpPost("ScanBatch")]
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public ActionResult<BatchScanStatusDto> StartBatchScan([FromBody] ScanBatchRequest request)
+    {
+        if (request?.ItemIds is null || request.ItemIds.Count == 0)
+        {
+            return BadRequest(new { message = "No items selected." });
+        }
+
+        BatchScanStatusDto status = _scanner.StartBatchScan(request.ItemIds);
+        return Accepted(status);
+    }
+
+    [HttpGet("ScanBatchStatus")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public ActionResult<BatchScanStatusDto> GetBatchScanStatus()
+    {
+        return Ok(_scanner.GetBatchScanStatus());
+    }
+
+    [HttpPost("CancelBatch")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public ActionResult<BatchScanStatusDto> CancelBatchScan()
+    {
+        return Ok(_scanner.CancelBatchScan());
+    }
 }
