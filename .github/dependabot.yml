@@ -1,0 +1,23 @@
+version: 2
+updates:
+  # Check NuGet dependencies weekly: ignore minor/patch Jellyfin.* bumps (keep 12.0.0 baseline ABI),
+  # but open an early-warning PR when a major Jellyfin release (e.g. 13.0.0) or test dependency updates.
+  - package-ecosystem: "nuget"
+    directories:
+      - "/Jellyfin.Plugin.JumpscareWarnings"
+      - "/Jellyfin.Plugin.JumpscareWarnings.Tests"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "Jellyfin.*"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+
+  # Keep GitHub Actions workflows up to date via PRs (never auto-releasing).
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
